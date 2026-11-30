@@ -52,10 +52,12 @@ import { NONCE_HEADER, buildCsp, generateNonce } from '@/server/security/csp';
  */
 
 /**
- * The container healthcheck and `deploy.sh` reach this from INSIDE the Docker
- * network, carrying no Access assertion — there is no browser and no Cloudflare
- * in that path. Requiring factor 1 here would mark every container unhealthy and
- * make every deploy roll itself back.
+ * The scheduled Supabase keep-alive job (`.github/workflows/supabase-keepalive.yml`)
+ * requests this on the `*.netlify.app` origin, carrying no Access assertion —
+ * there is no browser and no Cloudflare in that path. Requiring factor 1 here
+ * would fail every ping, and the Free-plan database would be paused for
+ * inactivity. (The exemption was first made for the Docker container
+ * healthcheck, removed with the VPS path.)
  *
  * Safe because the endpoint answers with booleans and a version string only. It
  * is the one intentional hole in factor 1, and it is one value wide.

@@ -485,6 +485,51 @@ operator shell running production commands typically has no `NODE_ENV` set at al
 `NODE_ENV !== 'production'` gate would have passed cleanly in exactly the situation that caused the
 mistake. See `src/server/db/seed-guard.ts`.
 
+### Keeping the Free-plan Supabase project awake
+
+Supabase pauses a Free-plan project that shows too little database activity over a 7-day window. Its
+docs (checked 2026-11-29) say "a few user requests to the database each day over the previous week"
+is typically enough, and name upgrading to Pro as the only guaranteed fix. Burmy has one user who
+sometimes leaves it unopened for weeks, which is exactly the pattern that gets paused.
+
+**`.github/workflows/supabase-keepalive.yml`** requests `/api/health` once every 24 hours (09:17 UTC). That route runs
+`select 1` through the app's own pooled connection, so the activity is real queries from the real
+deployment, not a dashboard visit. The route already sends `Cache-Control: no-store`, so no CDN can
+answer for it without touching the database.
+
+**One-time setup (owner):** GitHub → the repository → Settings → Secrets and variables → Actions →
+New repository secret, named `KEEPALIVE_HEALTH_URL`, with the value
+`https://<burmy-os-site>.netlify.app/api/health`. **Not `app.burmy.me`.** That hostname is behind
+Cloudflare Access, so the request gets the Google sign-in page and never reaches the app. The
+`*.netlify.app` origin skips Access, and `/api/health` is the one path the app serves without
+`requireOwner()` (see `docs/SECURITY.md`). Then Actions → "Supabase keep-alive" → **Run workflow**
+once, to see a green run without waiting for the schedule.
+
+A secret rather than a variable only to keep the origin hostname out of logs and the public UI. It
+is not a credential: the boundary holds on that hostname regardless (see "The boundary holds even if
+the Netlify origin is reached directly"). The job holds no database credential and no
+Netlify/Cloudflare/Supabase token, and does not check out the repository (`permissions: {}`).
+
+**A red run is an alert, by design.** A non-200, a non-JSON body or `database: false` fails the run,
+and GitHub emails the owner about failed scheduled runs. The error line names the likely cause: a
+503 means the app is up but Supabase is unreachable (possibly already paused; resume it in the
+dashboard), a 404 or `000` means the URL is wrong or the site is down, and an HTML body means the
+secret points at `app.burmy.me`.
+
+**What this does not guarantee, stated plainly:**
+
+- **Supabase does not define "activity" precisely.** A `select 1` through Supavisor is expected to
+  count. That has not been observed over a full 7-day window yet. If a pause-warning email arrives
+  anyway, the next step is making the probe read a real table, without adding anything to the
+  response body. `tests/integration/entry-points.test.ts` pins that body to booleans and a version.
+- **GitHub disables scheduled workflows in a PUBLIC repository after 60 days with no repository
+  activity**, and emails a warning first. A push re-arms it. Private repositories are not subject to
+  this. GitHub also delays or drops scheduled runs under load. At one run a day, a dropped run
+  is a day with no activity. Moving back to several runs a day is the first thing to try if a
+  pause warning ever arrives.
+- **It is not a backup.** A paused project can be restored for 90 days. A project lost for any other
+  reason has nothing behind it, because the Free plan has no managed backups and none has been taken
+  (see "Backup strategy" below). That remains the outstanding risk.
 
 ---
 

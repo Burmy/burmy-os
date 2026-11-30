@@ -140,7 +140,7 @@ Consequently:
 
 | Endpoint | Why | Constraint |
 | --- | --- | --- |
-| `/api/health` | Netlify's own deploy healthchecks reach this directly, without a Cloudflare Access session, since the check runs before or outside the browser flow Access gates | Returns booleans and a version string **only**. No counts, no data, no error text, no environment detail. |
+| `/api/health` | The scheduled Supabase keep-alive job (`.github/workflows/supabase-keepalive.yml`) requests it on the `*.netlify.app` origin, with no browser and no Access session, to stop the Free-plan project being paused for inactivity (`docs/DEPLOYMENT.md`, "Keeping the Free-plan Supabase project awake"). The exemption predates the job. It was first made for the Docker container healthcheck, which was removed with the VPS path. | Returns booleans and a version string **only**. No counts, no data, no error text, no environment detail. |
 
 `/api/auth/*` was the second entry through Milestone 8 — Better Auth's own flows, which authenticated
 by design. It no longer exists: there is no in-app authentication endpoint left to allowlist, since

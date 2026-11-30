@@ -282,7 +282,7 @@ describe('/api/health leaks nothing', () => {
     const response = await route.GET();
     const body = (await response.json()) as Record<string, unknown>;
 
-    // Reachable without Access (the container healthcheck has no assertion), so
+    // Reachable without Access (the keep-alive job has no assertion), so
     // the body is the entire security boundary here.
     expect(Object.keys(body).sort()).toEqual(['database', 'ok', 'version']);
     expect(typeof body.ok).toBe('boolean');
