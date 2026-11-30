@@ -38,6 +38,10 @@ export interface FinanceCategory {
   readonly slug: string;
   readonly kind: CategoryKind;
   readonly sortOrder: number;
+  /** A key from `CATEGORY_ICON_KEYS`, or null for the name-derived default — see `category-appearance.ts`. */
+  readonly icon: string | null;
+  /** A key from `CATEGORY_COLOR_KEYS`, or null for the order-derived default. */
+  readonly color: string | null;
   readonly archivedAt: Date | null;
 }
 
@@ -45,6 +49,9 @@ export interface CategoryInput {
   readonly name: string;
   readonly slug: string;
   readonly kind: CategoryKind;
+  /** Omitted leaves the stored pick alone; `null` goes back to the automatic one. Validated by the caller. */
+  readonly icon?: string | null;
+  readonly color?: string | null;
 }
 
 function rowToCategory(row: typeof financeCategories.$inferSelect): FinanceCategory {
@@ -54,6 +61,8 @@ function rowToCategory(row: typeof financeCategories.$inferSelect): FinanceCateg
     slug: row.slug,
     kind: row.kind as CategoryKind,
     sortOrder: row.sortOrder,
+    icon: row.icon,
+    color: row.color,
     archivedAt: row.archivedAt,
   };
 }
@@ -107,6 +116,8 @@ export async function createCategory(
         name: input.name,
         slug: input.slug,
         kind: input.kind,
+        icon: input.icon ?? null,
+        color: input.color ?? null,
         sortOrder: live.length,
       })
       .returning();
@@ -134,6 +145,8 @@ export async function updateCategory(
         name: input.name,
         slug: input.slug,
         kind: input.kind,
+        ...(input.icon !== undefined ? { icon: input.icon } : {}),
+        ...(input.color !== undefined ? { color: input.color } : {}),
         updatedAt: new Date(),
       })
       .where(and(eq(financeCategories.ownerId, ownerId), eq(financeCategories.id, id)))

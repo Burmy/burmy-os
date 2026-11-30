@@ -1443,3 +1443,46 @@ of the list, never a total.
 
 **Dashboard names.** "Largest expenses" and the Largest expense / Largest income insights now use the
 same display names as every other screen, instead of the raw bank text.
+
+### Round 4 (same day): fewer, bigger charts; one color and icon per category
+
+Owner picks: a money-flow Sankey, a spending calendar, trend sparklines on the grid, fewer and bigger
+charts, one color per category, and category icons. Declined: charge alerts, price-hike alerts,
+"category vs usual", merchant history, import reminders, year in review, a year-end CSV, and marking a
+recurring charge as cancelled.
+
+**Charts: six became four.** Kept: Income vs Expenses (now full width) and Spending by category.
+Added: **Where the money went** (`server/finance/money-flow.ts` → `MoneyFlowChart`) and **Spending
+calendar** (`server/finance/spending-calendar.ts` → `SpendingCalendar`). Removed: Net cash flow (the
+Sankey shows the same in-vs-out), Category trends (replaced by the grid sparklines), and the year
+view's Yearly breakdown and pie (the owner never used the year view's charts). `buildCategoryTrend`
+and `buildYearlyBreakdown` were deleted with them. The year view uses the same category bars as the
+month view.
+
+**The Sankey only arranges figures the page already shows**: Income, the per-category totals (which
+sum to Expenses) and Moved to savings. In = income + refunds + money drawn back out of savings +
+shortfall. Out = each category that cost money + moved to savings + left over. A category whose
+refunds beat its charges is a "Refunds" source rather than a negative band. Exactly one of "Left
+over" and "From your balance" appears. Seven categories, then "Other spending (n)". The middle node
+exists so no source is attributed to a particular destination, because the data says no such thing.
+
+**The calendar** shades each day on a square-root scale of the month's biggest day, so one mortgage
+day doesn't wash out the rest, and prints the amount in every cell. Each day links to
+`/finance/transactions?year&month&day`. That `day` filter is new: it is ignored without a month, and
+checked against the month's real length, so `Feb 30` is dropped rather than matching nothing.
+
+**Category bars are HTML rows**, not Recharts, so each carries its icon and links to that category's
+transactions. They used to be colored by RANK, so a category changed color whenever it moved up or
+down; they now wear the category's own color.
+
+**Sparklines** are plain SVG in a "Trend" row under the grid's Total row, one per column, running Jan
+→ the newest month with data. The values are in the hover title and the accessible name.
+
+**Category color and icon (`server/finance/category-appearance.ts`, pure).** They are stored in
+`finance_categories.color` and `.icon`. Both columns were in the schema since M1 and unused, so no
+migration was needed. The owner picks both in Settings → Categories. NULL means automatic: the icon
+comes from the name ("Gas" → fuel; short keywords such as "ai" must be a whole word, so "repair"
+doesn't match), and the color from `sort_order` across the sixteen `--chart-cat-N` colors. An
+automatic color moves when categories are reordered; a picked one never does. Sixteen hues cannot all
+be told apart, so a color always travels with the category's name, and usually its icon. The
+uncategorized bucket and "Other" roll-ups are neutral gray.

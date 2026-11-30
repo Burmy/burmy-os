@@ -1,9 +1,10 @@
 'use client';
 
-import { ArrowDown, ArrowUp, Archive, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Archive, Check, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useOptimistic, useState, useTransition } from 'react';
 import { toast } from '@/components/ui/toast';
 
+import { CATEGORY_ICONS, CategoryIcon } from '@/components/finance/category-icon';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
@@ -25,7 +26,15 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import type { CategoryKind, FinanceCategory } from '@/server/db/finance/categories';
+import {
+  CATEGORY_COLOR_KEYS,
+  CATEGORY_ICON_KEYS,
+  colorVar,
+  defaultIconFor,
+  resolveCategoryAppearance,
+} from '@/server/finance/category-appearance';
 import { moveInOrder } from '@/server/finance/taxonomy';
+import { cn } from '@/lib/utils';
 import type { ActionResult } from './action-result';
 import {
   archiveCategoryAction,
@@ -168,6 +177,7 @@ export function CategoriesManager({
                 </Button>
               </div>
 
+              <CategoryIcon appearance={resolveCategoryAppearance(category)} />
               <span className="flex-1 text-sm font-medium">{category.name}</span>
 
               <span className="text-muted-foreground text-xs">{KIND_LABELS[category.kind]}</span>
@@ -223,6 +233,7 @@ export function CategoriesManager({
           <ul className="mt-3 divide-y border-t border-b">
             {archived.map((category) => (
               <li key={category.id} className="flex items-center gap-3 py-2">
+                <CategoryIcon appearance={resolveCategoryAppearance(category)} className="opacity-60" />
                 <span className="text-muted-foreground flex-1 text-sm">{category.name}</span>
                 <span className="text-muted-foreground text-xs">{KIND_LABELS[category.kind]}</span>
                 <Button
@@ -304,6 +315,15 @@ function CategoryDialog({
 }): React.ReactElement {
   const [result, setResult] = useState<ActionResult | null>(null);
   const [kind, setKind] = useState<CategoryKind>(category?.kind ?? 'spending');
+  // Tracked so the "Automatic" choice can preview what automatic means.
+  const [name, setName] = useState(category?.name ?? '');
+  const [icon, setIcon] = useState(category?.icon ?? '');
+  const [color, setColor] = useState(category?.color ?? '');
+  // What "Automatic" resolves to right now: the name's icon, the position's color.
+  const automatic = resolveCategoryAppearance({
+    name: name || 'Category',
+    sortOrder: category?.sortOrder ?? 0,
+  });
   const [pending, startTransition] = useTransition();
 
   function submit(formData: FormData): void {
@@ -336,7 +356,14 @@ function CategoryDialog({
       <form action={submit} className="space-y-4">
         <div className="space-y-2">
           <Label htmlFor="name">Name</Label>
-          <Input id="name" name="name" defaultValue={category?.name ?? ''} required autoFocus />
+          <Input
+            id="name"
+            name="name"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            required
+            autoFocus
+          />
           {result && !result.ok ? (
             <p role="alert" className="text-destructive text-sm">
               {result.error}
@@ -363,6 +390,59 @@ function CategoryDialog({
           </p>
         </div>
 
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-medium">Color</legend>
+          <div className="flex flex-wrap gap-1.5">
+            <Swatch
+              name="color"
+              value=""
+              checked={color === ''}
+              onSelect={setColor}
+              fill={automatic.color}
+              label="Automatic"
+              automatic
+            />
+            {CATEGORY_COLOR_KEYS.map((key, index) => (
+              <Swatch
+                key={key}
+                name="color"
+                value={key}
+                checked={color === key}
+                onSelect={setColor}
+                fill={colorVar(key)}
+                label={`Color ${index + 1}`}
+              />
+            ))}
+          </div>
+        </fieldset>
+
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-medium">Icon</legend>
+          <div className="grid grid-cols-10 gap-1">
+            <IconChoice
+              value=""
+              checked={icon === ''}
+              onSelect={setIcon}
+              iconKey={defaultIconFor(name)}
+              label={`Automatic (${defaultIconFor(name)})`}
+              automatic
+            />
+            {CATEGORY_ICON_KEYS.map((key) => (
+              <IconChoice
+                key={key}
+                value={key}
+                checked={icon === key}
+                onSelect={setIcon}
+                iconKey={key}
+                label={key.replace(/-/g, ' ')}
+              />
+            ))}
+          </div>
+          <p className="text-muted-foreground text-xs">
+            Automatic picks from the name and the category&apos;s place in the list.
+          </p>
+        </fieldset>
+
         <DialogFooter>
           <Button type="submit" disabled={pending}>
             {pending ? 'Saving…' : 'Save'}
@@ -370,5 +450,103 @@ function CategoryDialog({
         </DialogFooter>
       </form>
     </DialogContent>
+  );
+}
+
+/**
+ * One color choice: a native radio (so the form posts it with no extra
+ * wiring) drawn as a round swatch. "Automatic" carries a small A.
+ */
+function Swatch({
+  name,
+  value,
+  checked,
+  onSelect,
+  fill,
+  label,
+  automatic = false,
+}: {
+  readonly name: string;
+  readonly value: string;
+  readonly checked: boolean;
+  readonly onSelect: (value: string) => void;
+  readonly fill: string;
+  readonly label: string;
+  readonly automatic?: boolean;
+}): React.ReactElement {
+  return (
+    <label
+      title={label}
+      className={cn(
+        'relative flex size-7 cursor-pointer items-center justify-center rounded-full ring-offset-2 ring-offset-background',
+        'has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-2',
+        checked && 'ring-foreground ring-2',
+      )}
+      style={{ backgroundColor: fill }}
+    >
+      <input
+        type="radio"
+        name={name}
+        value={value}
+        checked={checked}
+        onChange={() => onSelect(value)}
+        className="sr-only"
+        aria-label={label}
+      />
+      {checked ? (
+        <Check className="size-3.5 text-white" aria-hidden="true" />
+      ) : automatic ? (
+        <span className="text-[10px] font-semibold text-white" aria-hidden="true">
+          A
+        </span>
+      ) : null}
+    </label>
+  );
+}
+
+function IconChoice({
+  value,
+  checked,
+  onSelect,
+  iconKey,
+  label,
+  automatic = false,
+}: {
+  readonly value: string;
+  readonly checked: boolean;
+  readonly onSelect: (value: string) => void;
+  readonly iconKey: keyof typeof CATEGORY_ICONS;
+  readonly label: string;
+  readonly automatic?: boolean;
+}): React.ReactElement {
+  const Icon = CATEGORY_ICONS[iconKey];
+  return (
+    <label
+      title={label}
+      className={cn(
+        'relative flex size-8 cursor-pointer items-center justify-center rounded-md border border-transparent',
+        'hover:bg-muted has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-2',
+        checked && 'border-foreground bg-muted',
+      )}
+    >
+      <input
+        type="radio"
+        name="icon"
+        value={value}
+        checked={checked}
+        onChange={() => onSelect(value)}
+        className="sr-only"
+        aria-label={label}
+      />
+      <Icon className="size-4" aria-hidden="true" />
+      {automatic ? (
+        <span
+          className="bg-foreground text-background absolute -top-1 -right-1 rounded-sm px-0.5 text-[9px] leading-tight font-semibold"
+          aria-hidden="true"
+        >
+          A
+        </span>
+      ) : null}
+    </label>
   );
 }

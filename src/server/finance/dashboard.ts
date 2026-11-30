@@ -290,7 +290,7 @@ export function findExtremeMonth(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Category breakdown and trend
+// Category breakdown
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface CategoryMeta {
@@ -334,59 +334,6 @@ export function buildCategoryBreakdown(
       percentOfExpenses: totalExpenseCents === 0 ? 0 : (row.amountCents / totalExpenseCents) * 100,
     }))
     .sort((a, b) => b.amountCents - a.amountCents);
-}
-
-export interface CategoryTrendSeries {
-  readonly categoryId: string | null;
-  readonly name: string;
-  readonly points: readonly { readonly label: string; readonly amountCents: number }[];
-}
-
-/**
- * The top `limit` categories BY TOTAL SPEND ACROSS THE WHOLE WINDOW (not
- * per-month, which could pick a different top-N each month and make the
- * chart's own legend a moving target), each as its own monthly series —
- * zero-filled for months a category had no activity, same reasoning as
- * `buildTrend()`. Every month in `monthlyWindow` appears in every series, in
- * order, so they can share one chart's x-axis directly.
- */
-export function buildCategoryTrend(
-  categoryTotals: readonly CategoryMonthlyTotal[],
-  categories: readonly CategoryMeta[],
-  monthlyWindow: readonly {
-    readonly year: number;
-    readonly month: number;
-    readonly label: string;
-  }[],
-  limit: number,
-): CategoryTrendSeries[] {
-  const nameById = new Map(categories.map((c) => [c.id, c.name]));
-
-  const totalByCategory = new Map<string | null, number>();
-  for (const row of categoryTotals) {
-    totalByCategory.set(
-      row.categoryId,
-      (totalByCategory.get(row.categoryId) ?? 0) + row.amountCents,
-    );
-  }
-
-  const topCategoryIds = [...totalByCategory.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, limit)
-    .map(([categoryId]) => categoryId);
-
-  const byMonthAndCategory = new Map(
-    categoryTotals.map((row) => [`${row.year}-${row.month}-${row.categoryId}`, row]),
-  );
-
-  return topCategoryIds.map((categoryId) => ({
-    categoryId,
-    name: nameById.get(categoryId) ?? 'Uncategorized',
-    points: monthlyWindow.map((m) => ({
-      label: m.label,
-      amountCents: byMonthAndCategory.get(`${m.year}-${m.month}-${categoryId}`)?.amountCents ?? 0,
-    })),
-  }));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -468,7 +415,7 @@ export function computeYtdSummary(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Year Overview — annual category breakdown and the Yearly Breakdown chart
+// Year Overview — annual category breakdown
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -505,89 +452,6 @@ export function buildAnnualCategoryBreakdown(
       percentOfExpenses: totalCents === 0 ? 0 : (v.amountCents / totalCents) * 100,
     }))
     .sort((a, b) => b.amountCents - a.amountCents);
-}
-
-/** Chart-display-only stack key for everything past the top series — never written back to a real category. */
-const OTHER_SERIES_KEY = '__other__';
-
-interface YearlyBreakdownMonth {
-  readonly month: number;
-  readonly label: string;
-  readonly totalCents: number;
-  /** `series[i].key -> amountCents`, 0/absent when that series had no spend this month. */
-  readonly segments: Readonly<Record<string, number>>;
-}
-
-interface YearlyBreakdownSeries {
-  readonly key: string;
-  readonly name: string;
-}
-
-export interface YearlyBreakdown {
-  /** Always all 12 months, Jan → Dec, zero-filled — mirrors the Full year grid's own row set. */
-  readonly months: readonly YearlyBreakdownMonth[];
-  /** Fixed for the whole year (ranked by ANNUAL total, not recomputed per month) so a category keeps the same stack segment across every bar. */
-  readonly series: readonly YearlyBreakdownSeries[];
-}
-
-/**
- * One stacked-bar row per calendar month — the Yearly Breakdown chart's data,
- * modeled on the "why was this month more expensive" horizontal stacked bar
- * from the owner's old spreadsheet. Only the top `maxSeries - 1` categories
- * (by annual total) get their own segment; everything else folds into a
- * single "Other" segment PER MONTH, purely for this chart's readability —
- * `buildAnnualCategoryBreakdown`'s real per-category rows are what the
- * annual distribution chart and the yearly matrix use, untouched by this.
- */
-export function buildYearlyBreakdown(
-  categoryTotals: readonly CategoryMonthlyTotal[],
-  year: number,
-  categories: readonly CategoryMeta[],
-  maxSeries: number,
-): YearlyBreakdown {
-  const nameById = new Map(categories.map((c) => [c.id, c.name]));
-  const rowsForYear = categoryTotals.filter((row) => row.year === year);
-
-  const totalByCategory = new Map<string | null, number>();
-  for (const row of rowsForYear) {
-    totalByCategory.set(
-      row.categoryId,
-      (totalByCategory.get(row.categoryId) ?? 0) + row.amountCents,
-    );
-  }
-
-  const rankedCategoryIds = [...totalByCategory.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .map(([id]) => id);
-  const topCategoryIds = rankedCategoryIds.slice(0, Math.max(0, maxSeries - 1));
-  const topSet = new Set(topCategoryIds);
-  const hasOther = rankedCategoryIds.length > topCategoryIds.length;
-
-  const series: YearlyBreakdownSeries[] = topCategoryIds.map((id) => ({
-    key: id ?? 'uncategorized',
-    name: nameById.get(id) ?? 'Uncategorized',
-  }));
-  // "Other categories", not "Other" — a real category can itself be named
-  // "Other" (nothing stops it), and a bare 'Other' label here would be
-  // visually indistinguishable from that category's own bar segment in the
-  // tooltip/legend, even though the two are unrelated numbers.
-  if (hasOther) series.push({ key: OTHER_SERIES_KEY, name: 'Other categories' });
-
-  const months: YearlyBreakdownMonth[] = [];
-  for (let month = 1; month <= 12; month += 1) {
-    const segments: Record<string, number> = {};
-    let totalCents = 0;
-    for (const row of rowsForYear.filter((r) => r.month === month)) {
-      totalCents += row.amountCents;
-      const key = topSet.has(row.categoryId)
-        ? (row.categoryId ?? 'uncategorized')
-        : OTHER_SERIES_KEY;
-      segments[key] = (segments[key] ?? 0) + row.amountCents;
-    }
-    months.push({ month, label: MONTH_ABBREVIATIONS[month - 1] ?? '', totalCents, segments });
-  }
-
-  return { months, series };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

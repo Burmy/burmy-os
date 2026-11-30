@@ -6,9 +6,7 @@ import {
   type MonthSummary,
   buildAnnualCategoryBreakdown,
   buildCategoryBreakdown,
-  buildCategoryTrend,
   buildTrend,
-  buildYearlyBreakdown,
   compareToBaseline,
   compareToPreviousMonth,
   computeAverageDailySpending,
@@ -249,34 +247,6 @@ describe('buildCategoryBreakdown', () => {
   });
 });
 
-describe('buildCategoryTrend', () => {
-  const window = [
-    { year: 2026, month: 1, label: 'Jan 2026' },
-    { year: 2026, month: 2, label: 'Feb 2026' },
-  ];
-
-  it('picks the top categories by total spend across the whole window, not per-month', () => {
-    const rows = [
-      catRow({ year: 2026, month: 1, categoryId: 'cat-1', amountCents: 1000 }),
-      catRow({ year: 2026, month: 2, categoryId: 'cat-1', amountCents: 1000 }),
-      catRow({ year: 2026, month: 1, categoryId: 'cat-2', amountCents: 5000 }),
-    ];
-    const trend = buildCategoryTrend(rows, CATEGORIES, window, 1);
-    expect(trend).toHaveLength(1);
-    expect(trend[0]!.categoryId).toBe('cat-2');
-  });
-
-  it('zero-fills months a category had no activity, keyed the same across every series', () => {
-    const rows = [catRow({ year: 2026, month: 1, categoryId: 'cat-1', amountCents: 4000 })];
-    const trend = buildCategoryTrend(rows, CATEGORIES, window, 5);
-    const series = trend.find((s) => s.categoryId === 'cat-1')!;
-    expect(series.points).toEqual([
-      { label: 'Jan 2026', amountCents: 4000 },
-      { label: 'Feb 2026', amountCents: 0 },
-    ]);
-  });
-});
-
 describe('findBiggestSpendingDay', () => {
   it('picks the highest-spend day', () => {
     const day = findBiggestSpendingDay([
@@ -381,63 +351,6 @@ describe('buildAnnualCategoryBreakdown', () => {
   });
 });
 
-describe('buildYearlyBreakdown', () => {
-  it('always returns all 12 months, Jan through Dec, zero-filled', () => {
-    const rows = [catRow({ year: 2026, month: 3, categoryId: 'cat-1', amountCents: 5000 })];
-    const breakdown = buildYearlyBreakdown(rows, 2026, CATEGORIES, 6);
-    expect(breakdown.months).toHaveLength(12);
-    expect(breakdown.months.map((m) => m.month)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
-    expect(breakdown.months[0]!.totalCents).toBe(0);
-    expect(breakdown.months[2]!.totalCents).toBe(5000);
-  });
-
-  it('keeps the top (maxSeries - 1) categories by ANNUAL total as their own series, folds the rest into Other', () => {
-    const rows = [
-      catRow({ year: 2026, month: 1, categoryId: 'cat-1', amountCents: 9000 }),
-      catRow({ year: 2026, month: 1, categoryId: 'cat-2', amountCents: 100 }),
-      catRow({ year: 2026, month: 1, categoryId: null, amountCents: 50 }),
-    ];
-    const breakdown = buildYearlyBreakdown(rows, 2026, CATEGORIES, 2);
-    expect(breakdown.series).toEqual([
-      { key: 'cat-1', name: 'Groceries' },
-      { key: '__other__', name: 'Other categories' },
-    ]);
-    const jan = breakdown.months[0]!;
-    expect(jan.segments['cat-1']).toBe(9000);
-    expect(jan.segments['__other__']).toBe(150);
-    expect(jan.totalCents).toBe(9150);
-  });
-
-  it('no "Other" series at all when every category fits within maxSeries', () => {
-    const rows = [catRow({ year: 2026, month: 1, categoryId: 'cat-1', amountCents: 100 })];
-    const breakdown = buildYearlyBreakdown(rows, 2026, CATEGORIES, 6);
-    expect(breakdown.series.some((s) => s.key === '__other__')).toBe(false);
-  });
-
-  it('the SAME series set applies to every month — a category not present in an early month still has its own key later', () => {
-    const rows = [
-      catRow({ year: 2026, month: 1, categoryId: 'cat-1', amountCents: 9000 }),
-      catRow({ year: 2026, month: 6, categoryId: 'cat-2', amountCents: 100 }),
-    ];
-    const breakdown = buildYearlyBreakdown(rows, 2026, CATEGORIES, 6);
-    const june = breakdown.months[5]!;
-    expect(june.segments['cat-2']).toBe(100);
-    expect(breakdown.series.map((s) => s.key)).toContain('cat-2');
-  });
-
-  it('an empty year is still 12 zero-filled months with an empty series list', () => {
-    const breakdown = buildYearlyBreakdown([], 2026, CATEGORIES, 6);
-    expect(breakdown.months).toHaveLength(12);
-    expect(breakdown.months.every((m) => m.totalCents === 0)).toBe(true);
-    expect(breakdown.series).toEqual([]);
-  });
-});
-
-/**
- * The comparison someone actually wants when they open Finance twice a month
- * and ask "is this normal?" — one arbitrary prior month cannot answer that,
- * and with 32 months of history sitting in the database it does not have to.
- */
 describe('compareToBaseline', () => {
   function month(
     year: number,

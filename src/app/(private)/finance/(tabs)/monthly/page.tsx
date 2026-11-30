@@ -23,9 +23,7 @@ import { readHiddenGridColumns } from '@/server/security/grid-columns';
 import {
   buildAnnualCategoryBreakdown,
   buildCategoryBreakdown,
-  buildCategoryTrend,
   buildTrend,
-  buildYearlyBreakdown,
   compareToBaseline,
   isMonthCovered,
   lastDayOfMonth,
@@ -48,7 +46,10 @@ import {
   MONTH_ABBREVIATIONS,
   type GridCategoryMeta,
 } from '@/server/finance/grid';
+import { categoryAppearanceMap } from '@/server/finance/category-appearance';
+import { buildMoneyFlow } from '@/server/finance/money-flow';
 import { cents, format } from '@/server/finance/money';
+import { buildSpendingCalendar } from '@/server/finance/spending-calendar';
 
 export const metadata: Metadata = { title: 'Finance — Burmy' };
 
@@ -62,28 +63,6 @@ function readMonth(value: string | string[] | undefined, fallback: number): numb
   const raw = Array.isArray(value) ? value[0] : value;
   const parsed = raw ? Number.parseInt(raw, 10) : NaN;
   return Number.isFinite(parsed) && parsed >= 1 && parsed <= 12 ? parsed : fallback;
-}
-
-/**
- * The trailing `count` (year, month) pairs ending at (`year`, `month`)
- * inclusive — the date range `getCategoryTotalsForWindow` queries, and the
- * shared x-axis the category trend chart's series are zero-filled against.
- */
-function trailingMonths(
-  year: number,
-  month: number,
-  count: number,
-): { readonly year: number; readonly month: number }[] {
-  const result: { year: number; month: number }[] = [];
-  let y = year;
-  let m = month;
-  for (let i = 0; i < count; i += 1) {
-    result.unshift({ year: y, month: m });
-    const prev = previousMonth(y, m);
-    y = prev.year;
-    m = prev.month;
-  }
-  return result;
 }
 
 /**
@@ -138,9 +117,9 @@ export default async function MonthlyPage({
   // browsing to 2024 means the whole of 2024, not whichever month today is.
   const month = readMonth(params.month, year === defaultPeriod.year ? defaultPeriod.month : 12);
 
-  const recentMonths = trailingMonths(year, month, 6);
-  const categoryWindowStart = monthRange(recentMonths[0]!.year, recentMonths[0]!.month).start;
-  const categoryWindowEnd = monthRange(year, month).endExclusive;
+  // The selected month only, since the 6-month category trend chart went
+  // (2026-11-30); the grid's sparklines carry each category's trend now.
+  const { start: categoryWindowStart, endExclusive: categoryWindowEnd } = monthRange(year, month);
 
   const [
     years,
@@ -172,8 +151,7 @@ export default async function MonthlyPage({
     getTopExpensesForMonth(owner.userId, year, month, 8),
     getLargestIncomeForMonth(owner.userId, year, month),
     // Same query as `categoryTotals` above, just parameterized with the FULL
-    // calendar year instead of a trailing 6-month window — the Year Overview's
-    // annual category breakdown and Yearly Breakdown chart both read this.
+    // calendar year — the Year Overview's category bars read this.
     getCategoryTotalsForWindow(owner.userId, `${year}-01-01`, `${year + 1}-01-01`),
     readHiddenGridColumns(),
     getMovedToSavings(owner.userId, year),
@@ -259,19 +237,16 @@ export default async function MonthlyPage({
     month,
     categoryMetaForBreakdown,
   );
-  const recentMonthLabels = recentMonths.map((m) => ({
-    year: m.year,
-    month: m.month,
-    label: `${MONTH_ABBREVIATIONS[m.month - 1] ?? ''} ${m.year}`,
-  }));
-  // The trailing window is anchored on the SELECTED month and, since
-  // 2026-10-19, is not trimmed at the coverage line — see `trend` above.
-  const categoryTrend = buildCategoryTrend(
-    categoryTotals,
-    categoryMetaForBreakdown,
-    recentMonthLabels,
-    5,
-  );
+  // One color and icon per category, everywhere (2026-11-30) — archived ones
+  // included, since old months still show them.
+  const appearances = categoryAppearanceMap(categories);
+  const moneyFlow = buildMoneyFlow({
+    incomeCents: summary.incomeCents,
+    categories: categoryBreakdown,
+    movedToSavingsCents: movedToSavings.byMonth.get(month) ?? 0,
+    maxCategories: 7,
+  });
+  const spendingCalendar = buildSpendingCalendar(year, month, dailyTotals);
   const biggestSpendingDay = findBiggestSpendingDay(dailyTotals);
 
   const spendingDays = { days: countSpendingDays(dailyTotals), of: daysInMonth(year, month) };
@@ -296,8 +271,8 @@ export default async function MonthlyPage({
   // instead.
   const ytdMonthsElapsed =
     newest === null ? 0 : newest.year > year ? 12 : newest.year === year ? newest.month : 0;
-  // Both annual views read from this rather than the raw year, so the donut
-  // and the stacked bars agree with the YTD cards above them.
+  // The year's category bars read from this rather than the raw year, so they
+  // agree with the YTD cards above them.
   const coveredYearCategoryTotals = yearCategoryTotals.filter(
     (row) => row.month <= ytdMonthsElapsed,
   );
@@ -323,16 +298,6 @@ export default async function MonthlyPage({
     coveredYearCategoryTotals,
     year,
     categoryMetaForBreakdown,
-  );
-  // Every real category gets its own series — `+ 2` covers an uncategorized
-  // bucket too, so the "Other categories" catch-all never actually triggers
-  // for a normal category list. The 16-color chart palette is sized to
-  // match; past that many simultaneous categories, colors start repeating.
-  const yearlyBreakdown = buildYearlyBreakdown(
-    coveredYearCategoryTotals,
-    year,
-    categoryMetaForBreakdown,
-    categoryMetaForBreakdown.length + 2,
   );
 
   // The "Transactions" toolbar button was removed once Transactions became
@@ -416,7 +381,9 @@ export default async function MonthlyPage({
             expenseTransactionCount={expenseTxnCount}
             trend={trend}
             categoryBreakdown={categoryBreakdown}
-            categoryTrend={categoryTrend}
+            appearances={appearances}
+            moneyFlow={moneyFlow}
+            spendingCalendar={spendingCalendar}
             topExpenses={topExpenses}
             insights={insights}
             ytd={{
@@ -425,7 +392,6 @@ export default async function MonthlyPage({
               expenseTransactionCount: ytdExpenseTransactionCount,
               trend: ytdTrend,
               annualCategories,
-              yearlyBreakdown,
             }}
           />
 
@@ -436,6 +402,7 @@ export default async function MonthlyPage({
               year={year}
               years={years}
               categories={categories.filter((category) => category.archivedAt === null)}
+              appearances={appearances}
               initialHiddenColumnIds={hiddenGridColumnIds}
             />
           </div>

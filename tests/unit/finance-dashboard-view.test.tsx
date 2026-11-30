@@ -6,6 +6,7 @@ import {
   FinanceDashboard,
   type FinanceDashboardProps,
 } from '@/features/finance/dashboard/finance-dashboard';
+import { buildSpendingCalendar } from '@/server/finance/spending-calendar';
 
 /**
  * WHY THIS FILE EXISTS.
@@ -74,7 +75,9 @@ function props(overrides: Partial<FinanceDashboardProps> = {}): FinanceDashboard
     expenseTransactionCount: 71,
     trend: [],
     categoryBreakdown: [],
-    categoryTrend: [],
+    appearances: {},
+    moneyFlow: null,
+    spendingCalendar: buildSpendingCalendar(2026, 7, []),
     topExpenses: [],
     insights: {
       largestExpense: null,
@@ -100,7 +103,6 @@ function props(overrides: Partial<FinanceDashboardProps> = {}): FinanceDashboard
       expenseTransactionCount: 512,
       trend: [],
       annualCategories: [],
-      yearlyBreakdown: { months: [], series: [] },
     },
     ...overrides,
   };
@@ -198,7 +200,31 @@ describe('FinanceDashboard — month view', () => {
     );
 
     expect(screen.getByText('Income vs Expenses')).toBeInTheDocument();
-    expect(screen.getByText('Net cash flow')).toBeInTheDocument();
+    expect(screen.getByText('Where the money went')).toBeInTheDocument();
+    expect(screen.getByText('Spending calendar')).toBeInTheDocument();
+  });
+
+  it('draws the calendar with one link per day, each to that day’s transactions', () => {
+    render(<FinanceDashboard {...props()} />);
+    // `props()` is July 2026: 31 days.
+    const day = screen.getByRole('link', { name: 'Jul 14: nothing spent' });
+    expect(day).toHaveAttribute('href', '/finance/transactions?year=2026&month=7&day=14');
+    expect(screen.getByRole('navigation', { name: 'Spending per day, Jul 2026' })).toBeInTheDocument();
+  });
+
+  it('lists each category with its amount, linking to its transactions for the month', () => {
+    render(
+      <FinanceDashboard
+        {...props({
+          categoryBreakdown: [
+            { categoryId: 'c-food', name: 'Food', amountCents: 64_012, txnCount: 9, percentOfExpenses: 100 },
+          ],
+        })}
+      />,
+    );
+    const row = screen.getByRole('link', { name: /Food/ });
+    expect(row).toHaveTextContent('$640.12');
+    expect(row).toHaveAttribute('href', '/finance/transactions?year=2026&month=7&category=c-food');
   });
 });
 

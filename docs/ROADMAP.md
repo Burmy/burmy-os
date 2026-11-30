@@ -1492,7 +1492,16 @@ are gone. **Migration `0024`** reverses `0023`: it deletes the house/car `proper
 `account_type` without `property`/`loan`, and drops the two `finance_imports` columns. This is the
 reverse of the usual order. Apply `0024` to production AFTER the new code has deployed: the `0023`
 code still writes and reads those columns on every upload and commit, and the new code reads neither.
-See `docs/FINANCE.md`, "Balances".
+See `docs/FINANCE.md`, "Balances". Applied to production by the owner from the SQL editor.
+
+**Round 4, same day** (details in `docs/FINANCE.md`, "Round 4"):
+- The dashboard goes from six charts to four: a money-flow Sankey and a spending calendar were
+  added; Net cash flow, Category trends, Yearly breakdown and the annual pie were removed.
+- 12-month sparklines were added under the Monthly grid.
+- Every category has one color and an icon everywhere, both pickable in Settings → Categories.
+- A `day` filter on Transactions supports the calendar's click-through.
+
+No migration: `finance_categories.color` and `.icon` already existed.
 
 ## ▶ RESUME HERE
 

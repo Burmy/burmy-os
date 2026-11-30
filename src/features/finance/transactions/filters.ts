@@ -13,6 +13,8 @@ import type { ReviewStatus, TransactionType } from '@/server/db/finance/transact
 export interface RawLedgerParams {
   readonly year?: string;
   readonly month?: string;
+  /** Only read alongside `month` — a day of no particular month means nothing. */
+  readonly day?: string;
   readonly category?: string;
   readonly type?: string;
   readonly status?: string;
@@ -48,6 +50,7 @@ export function parseLedgerFilters(
   const filters: {
     year: number;
     month?: number;
+    day?: number;
     categoryId?: string;
     transactionType?: TransactionType;
     reviewStatus?: ReviewStatus | 'all';
@@ -56,6 +59,15 @@ export function parseLedgerFilters(
 
   const parsedMonth = raw.month ? Number.parseInt(raw.month, 10) : NaN;
   if (Number.isFinite(parsedMonth) && parsedMonth >= 1 && parsedMonth <= 12) filters.month = parsedMonth;
+
+  // One day, from the dashboard's spending calendar (2026-11-30). Checked
+  // against the real length of that month, so "Feb 30" is dropped rather than
+  // silently matching nothing.
+  const parsedDay = raw.day ? Number.parseInt(raw.day, 10) : NaN;
+  if (filters.month !== undefined && Number.isFinite(parsedDay) && parsedDay >= 1) {
+    const daysInMonth = new Date(Date.UTC(year, filters.month, 0)).getUTCDate();
+    if (parsedDay <= daysInMonth) filters.day = parsedDay;
+  }
 
   // THE SHAPE IS CHECKED, NOT JUST THE PRESENCE. `categoryId` reaches
   // `eq(financeTransactions.categoryId, …)` against a `uuid` column, and

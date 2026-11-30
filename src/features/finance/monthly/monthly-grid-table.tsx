@@ -41,7 +41,9 @@ import { formatHumanDate } from '@/lib/format-date';
 import { cn } from '@/lib/utils';
 import type { FinanceCategory } from '@/server/db/finance/categories';
 import type { DrillDownTransaction } from '@/server/db/finance/grid';
+import { CategoryIcon } from '@/components/finance/category-icon';
 import { CategoryPicker, MerchantCell, NoteField, TypePicker } from '@/components/finance/transaction-fields';
+import { type CategoryAppearance, NEUTRAL_APPEARANCE } from '@/server/finance/category-appearance';
 import { displayMerchantName } from '@/server/finance/merchant-display';
 import { type ManualTransactionType, needsCategory, takesCategory } from '@/server/finance/classify/manual';
 import { MONTH_ABBREVIATIONS, type GridColumn, type GridRowTotals, type MonthlyGrid } from '@/server/finance/grid';
@@ -53,6 +55,7 @@ import {
   updateTransactionTypeAction,
 } from '../transactions/actions';
 import { getCellDrillDownAction, type DrillDownResult } from './actions';
+import { Sparkline } from './sparkline';
 import { setHiddenGridColumns } from './grid-columns-actions';
 
 type Selector = { readonly kind: 'category'; readonly categoryId: string } | { readonly kind: 'expenditure' } | { readonly kind: 'income' };
@@ -85,12 +88,15 @@ export function MonthlyGridTable({
   year,
   years,
   categories,
+  appearances,
   initialHiddenColumnIds,
 }: {
   readonly grid: MonthlyGrid;
   readonly year: number;
   readonly years: readonly number[];
   readonly categories: readonly FinanceCategory[];
+  /** `categoryId → color and icon`, archived categories included. */
+  readonly appearances: Readonly<Record<string, CategoryAppearance>>;
   readonly initialHiddenColumnIds: readonly string[];
 }): React.ReactElement {
   const router = useRouter();
@@ -117,6 +123,18 @@ export function MonthlyGridTable({
   }
 
   const visibleColumns = grid.columns.filter((column) => !hiddenColumnIds.has(column.id));
+
+  // The sparkline row runs Jan → the newest month holding anything, so the
+  // current year's line doesn't fall to zero across months that haven't
+  // happened yet. Under two months there is no line to draw.
+  const lastMonthWithData = grid.rows.reduce(
+    (last, row) =>
+      row.totalExpenditureCents !== 0 || row.incomeCents !== 0 || Object.keys(row.cells).length > 0
+        ? row.month
+        : last,
+    0,
+  );
+  const trendRows = grid.rows.slice(0, lastMonthWithData);
 
   function patchTransaction(id: string, patch: Partial<DrillDownTransaction>): void {
     setResult((prev) =>
@@ -270,8 +288,11 @@ export function MonthlyGridTable({
             <TableHead className={stickyMonthCell}>Month</TableHead>
             {visibleColumns.map((column) => (
               <TableHead key={column.id} className="text-right whitespace-nowrap">
-                {column.name}
-                {column.archived ? ' (archived)' : ''}
+                <span className="inline-flex items-center gap-1.5">
+                  <CategoryIcon appearance={appearances[column.id] ?? NEUTRAL_APPEARANCE} size="xs" />
+                  {column.name}
+                  {column.archived ? ' (archived)' : ''}
+                </span>
               </TableHead>
             ))}
             <TableHead className="text-right whitespace-nowrap">Total Expenditure</TableHead>
@@ -404,6 +425,45 @@ export function MonthlyGridTable({
               </button>
             </TableCell>
           </TableRow>
+
+          {trendRows.length >= 2 ? (
+            <TableRow className="hover:bg-transparent">
+              <TableCell className={`text-muted-foreground ${stickyMonthCell}`}>Trend</TableCell>
+              {visibleColumns.map((column) => (
+                <TableCell key={column.id} className="py-1.5">
+                  <Sparkline
+                    values={trendRows.map((row) => {
+                      const cell = row.cells[column.id];
+                      return cell ? displayCents(cell, column) : 0;
+                    })}
+                    color={(appearances[column.id] ?? NEUTRAL_APPEARANCE).color}
+                    label={column.name}
+                  />
+                </TableCell>
+              ))}
+              <TableCell className="py-1.5">
+                <Sparkline
+                  values={trendRows.map((row) => row.totalExpenditureCents)}
+                  color="var(--color-chart-expense)"
+                  label="Total Expenditure"
+                />
+              </TableCell>
+              <TableCell className="py-1.5">
+                <Sparkline
+                  values={trendRows.map((row) => row.incomeCents)}
+                  color="var(--color-chart-income)"
+                  label="Income"
+                />
+              </TableCell>
+              <TableCell className="py-1.5">
+                <Sparkline
+                  values={trendRows.map((row) => row.grossSavingsCents)}
+                  color="var(--color-foreground)"
+                  label="Gross Savings"
+                />
+              </TableCell>
+            </TableRow>
+          ) : null}
         </TableBody>
       </Table>
 

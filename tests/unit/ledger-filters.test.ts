@@ -105,3 +105,24 @@ describe('parseLedgerFilters — everything else it drops', () => {
     expect(parse({ q: '  costco ' }).filters.search).toBe('costco');
   });
 });
+
+describe('parseLedgerFilters — day (from the spending calendar)', () => {
+  it('keeps a real day of the chosen month', () => {
+    expect(parse({ year: '2026', month: '11', day: '27' }).filters.day).toBe(27);
+  });
+
+  it('ignores a day without a month', () => {
+    expect(parse({ year: '2026', day: '27' }).filters.day).toBeUndefined();
+  });
+
+  it('drops a day the month does not have, checked against the real calendar', () => {
+    expect(parse({ year: '2026', month: '2', day: '29' }).filters.day).toBeUndefined();
+    expect(parse({ year: '2028', month: '2', day: '29' }).filters.day).toBe(29);
+    expect(parse({ year: '2026', month: '4', day: '31' }).filters.day).toBeUndefined();
+  });
+
+  it('drops a day that is not a positive number', () => {
+    expect(parse({ year: '2026', month: '11', day: '0' }).filters.day).toBeUndefined();
+    expect(parse({ year: '2026', month: '11', day: 'x' }).filters.day).toBeUndefined();
+  });
+});

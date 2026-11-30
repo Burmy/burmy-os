@@ -11,24 +11,23 @@ import { StatCardGrid } from '@/components/ui/stat-card-grid';
 import type { TopExpenseRow } from '@/server/db/finance/grid';
 import { formatHumanDate } from '@/lib/format-date';
 import { MONTH_ABBREVIATIONS } from '@/server/finance/grid';
+import type { CategoryAppearance } from '@/server/finance/category-appearance';
 import type {
   BiggestSpendingDay,
   CategoryAmount,
-  CategoryTrendSeries,
   MonthComparison,
   MonthSummary,
   TrendPoint,
-  YearlyBreakdown,
   YtdSummary,
 } from '@/server/finance/dashboard';
 import { daysInMonth } from '@/server/finance/dashboard';
+import type { MoneyFlow } from '@/server/finance/money-flow';
 import { cents, format } from '@/server/finance/money';
-import { AnnualCategoryChart } from './charts/annual-category-chart';
+import type { SpendingCalendar as SpendingCalendarData } from '@/server/finance/spending-calendar';
 import { CategoryBreakdownChart } from './charts/category-breakdown-chart';
-import { CategoryTrendChart } from './charts/category-trend-chart';
 import { IncomeExpenseTrendChart } from './charts/income-expense-trend-chart';
-import { NetCashflowChart } from './charts/net-cashflow-chart';
-import { YearlyBreakdownChart } from './charts/yearly-breakdown-chart';
+import { MoneyFlowChart } from './charts/money-flow-chart';
+import { SpendingCalendar } from './charts/spending-calendar';
 import { ComparisonIndicator } from './comparison-indicator';
 import { InsightsSection } from './insights-section';
 import { LargestExpensesList } from './largest-expenses-list';
@@ -77,7 +76,11 @@ export interface FinanceDashboardProps {
   readonly expenseTransactionCount: number;
   readonly trend: readonly TrendPoint[];
   readonly categoryBreakdown: readonly CategoryAmount[];
-  readonly categoryTrend: readonly CategoryTrendSeries[];
+  /** `categoryId → color and icon`, so every chart shows a category the same way. */
+  readonly appearances: Readonly<Record<string, CategoryAppearance>>;
+  /** The selected month in and out — `buildMoneyFlow`; null when nothing moved. */
+  readonly moneyFlow: MoneyFlow | null;
+  readonly spendingCalendar: SpendingCalendarData;
   readonly topExpenses: readonly TopExpenseRow[];
   readonly insights: {
     readonly largestExpense: TopExpenseRow | null;
@@ -96,7 +99,6 @@ export interface FinanceDashboardProps {
     readonly expenseTransactionCount: number;
     readonly trend: readonly TrendPoint[];
     readonly annualCategories: readonly CategoryAmount[];
-    readonly yearlyBreakdown: YearlyBreakdown;
   };
 }
 
@@ -135,7 +137,9 @@ export function FinanceDashboard({
   expenseTransactionCount,
   trend,
   categoryBreakdown,
-  categoryTrend,
+  appearances,
+  moneyFlow,
+  spendingCalendar,
   topExpenses,
   insights,
   ytd,
@@ -201,24 +205,37 @@ export function FinanceDashboard({
             expenseTransactionCount={expenseTransactionCount}
           />
 
-          <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-            <Section title="Income vs Expenses" description="Most recent months of activity">
-              <IncomeExpenseTrendChart points={trend} />
-            </Section>
-            <Section title="Net cash flow" description="Income minus expenses, per month">
-              <NetCashflowChart points={trend} />
-            </Section>
-          </div>
+          {/* FEWER, BIGGER CHARTS (owner, 2026-11-30). Six charts became
+              four: the money flow replaced Net cash flow (same in-vs-out, as
+              one picture), the per-category sparklines on the grid replaced
+              Category trends, and the year view's stacked bars and pie went
+              for the same category bars the month uses. */}
+          <Section
+            title="Where the money went"
+            description={`${MONTH_ABBREVIATIONS[month - 1] ?? ''} ${year} — in on the left, out on the right`}
+          >
+            <MoneyFlowChart flow={moneyFlow} appearances={appearances} />
+          </Section>
 
           <>
             <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-              <Section title="Spending by category" description="Selected month, largest first">
-                <CategoryBreakdownChart categories={categoryBreakdown} />
+              <Section title="Spending by category" description="Largest first — click one for its transactions">
+                <CategoryBreakdownChart
+                  categories={categoryBreakdown}
+                  appearances={appearances}
+                  hrefFor={(categoryId) =>
+                    `/finance/transactions?year=${year}&month=${month}&category=${categoryId ?? 'uncategorized'}`
+                  }
+                />
               </Section>
-              <Section title="Category trends" description="Top categories, trailing months">
-                <CategoryTrendChart series={categoryTrend} />
+              <Section title="Spending calendar" description="Darker means more spent — click a day">
+                <SpendingCalendar year={year} month={month} calendar={spendingCalendar} />
               </Section>
             </div>
+
+            <Section title="Income vs Expenses" description="The last 12 months">
+              <IncomeExpenseTrendChart points={trend} />
+            </Section>
 
             <InsightsSection
               largestExpense={insights.largestExpense}
@@ -300,16 +317,16 @@ export function FinanceDashboard({
           </Section>
 
           <Section
-            title="Yearly breakdown"
-            description="Why one month cost more than another — Jan through Dec"
+            title="Spending by category"
+            description={`${ytd.summary.year}, largest first — click one for its transactions`}
           >
-            <YearlyBreakdownChart breakdown={ytd.yearlyBreakdown} />
-          </Section>
-
-          <Section title="Spending by category" description={`${ytd.summary.year}, largest first`}>
-            <AnnualCategoryChart
+            <CategoryBreakdownChart
               categories={ytd.annualCategories}
-              totalCents={ytd.summary.expenseCents}
+              appearances={appearances}
+              hrefFor={(categoryId) =>
+                `/finance/transactions?year=${ytd.summary.year}&category=${categoryId ?? 'uncategorized'}`
+              }
+              emptyMessage="No spending recorded this year."
             />
           </Section>
         </div>

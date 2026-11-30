@@ -342,4 +342,39 @@ test.describe('monthly grid', () => {
         display_name: 'RENAMED MARKET',
       });
   });
+
+  test('clicking a day on the spending calendar opens that day’s transactions, and only those', async ({
+    page,
+  }) => {
+    await signIntoApp(page);
+    await addCategory(page, 'Groceries');
+    const ownerId = await getOwnerId();
+    const accountId = await seedAccount(ownerId);
+    const categoryId = await getCategoryId(ownerId, 'Groceries');
+    await seedTransaction({
+      ownerId,
+      accountId,
+      date: '2026-05-03',
+      amountCents: 2500,
+      categoryId,
+      description: 'LARSENS PURCHASE',
+      normalizedMerchant: 'LARSENS',
+    });
+    await seedTransaction({
+      ownerId,
+      accountId,
+      date: '2026-05-15',
+      amountCents: 1700,
+      categoryId,
+      description: 'CORNER MARKET PURCHASE',
+      normalizedMerchant: 'CORNER MARKET',
+    });
+
+    await page.goto('/finance/monthly?year=2026&month=5');
+    await page.getByRole('link', { name: 'May 3: $25.00' }).click();
+
+    await expect(page).toHaveURL(/\/finance\/transactions\?year=2026&month=5&day=3$/);
+    await expect(page.getByText('LARSENS PURCHASE')).toBeVisible();
+    await expect(page.getByText('CORNER MARKET PURCHASE')).toHaveCount(0);
+  });
 });

@@ -535,6 +535,8 @@ export async function bulkUpdateCategory(
 export interface LedgerFilters {
   readonly year: number;
   readonly month?: number;
+  /** One day of `month`; ignored without it. */
+  readonly day?: number;
   /** `'uncategorized'` filters to `category_id IS NULL`, not a real category id. */
   readonly categoryId?: string | 'uncategorized';
   readonly transactionType?: TransactionType;
@@ -553,6 +555,9 @@ function ledgerConditions(ownerId: string, filters: LedgerFilters) {
 
   if (filters.month) {
     conditions.push(sql`extract(month from ${financeTransactions.transactionDate}) = ${filters.month}`);
+    if (filters.day) {
+      conditions.push(sql`extract(day from ${financeTransactions.transactionDate}) = ${filters.day}`);
+    }
   }
   if (filters.categoryId === 'uncategorized') conditions.push(isNull(financeTransactions.categoryId));
   else if (filters.categoryId) conditions.push(eq(financeTransactions.categoryId, filters.categoryId));

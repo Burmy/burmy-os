@@ -14,6 +14,7 @@ import {
   updateCategory,
 } from '@/server/db/finance/categories';
 import { CategoryInUseError, DuplicateNameError, NotFoundError } from '@/server/db/finance/errors';
+import { CATEGORY_COLOR_KEYS, CATEGORY_ICON_KEYS } from '@/server/finance/category-appearance';
 import { InvalidNameError, assertValidName, slugifyName } from '@/server/finance/taxonomy';
 import { type ActionResult, fail, ok } from './action-result';
 
@@ -23,9 +24,13 @@ import { type ActionResult, fail, ok } from './action-result';
  * Every one begins with `await requireOwner()`. See account-actions.ts.
  */
 
+// An empty string is "Automatic" — back to the default derived from the name
+// and position (`category-appearance.ts`), stored as NULL.
 const categorySchema = z.object({
   name: z.string(),
   kind: z.enum(CATEGORY_KINDS),
+  icon: z.union([z.literal(''), z.enum(CATEGORY_ICON_KEYS)]),
+  color: z.union([z.literal(''), z.enum(CATEGORY_COLOR_KEYS)]),
 });
 
 const idSchema = z.string().uuid();
@@ -47,15 +52,25 @@ function parse(formData: FormData): {
   name: string;
   slug: string;
   kind: (typeof CATEGORY_KINDS)[number];
+  icon: string | null;
+  color: string | null;
 } {
   const raw = categorySchema.parse({
     name: formData.get('name') ?? '',
     kind: formData.get('kind') ?? '',
+    icon: formData.get('icon') ?? '',
+    color: formData.get('color') ?? '',
   });
 
   const name = assertValidName(raw.name);
 
-  return { name, slug: slugifyName(name), kind: raw.kind };
+  return {
+    name,
+    slug: slugifyName(name),
+    kind: raw.kind,
+    icon: raw.icon === '' ? null : raw.icon,
+    color: raw.color === '' ? null : raw.color,
+  };
 }
 
 export async function createCategoryAction(formData: FormData): Promise<ActionResult> {
@@ -68,7 +83,7 @@ export async function createCategoryAction(formData: FormData): Promise<ActionRe
   }
 
   revalidatePath('/settings/finance/categories');
-  revalidatePath('/finance/monthly');
+  revalidatePath('/finance', 'layout');
   return ok();
 }
 
@@ -82,7 +97,7 @@ export async function updateCategoryAction(id: string, formData: FormData): Prom
   }
 
   revalidatePath('/settings/finance/categories');
-  revalidatePath('/finance/monthly');
+  revalidatePath('/finance', 'layout');
   return ok();
 }
 
@@ -103,7 +118,7 @@ export async function archiveCategoryAction(id: string): Promise<ActionResult> {
   }
 
   revalidatePath('/settings/finance/categories');
-  revalidatePath('/finance/monthly');
+  revalidatePath('/finance', 'layout');
   return ok();
 }
 
@@ -117,7 +132,7 @@ export async function restoreCategoryAction(id: string): Promise<ActionResult> {
   }
 
   revalidatePath('/settings/finance/categories');
-  revalidatePath('/finance/monthly');
+  revalidatePath('/finance', 'layout');
   return ok();
 }
 
@@ -132,7 +147,7 @@ export async function deleteCategoryAction(id: string): Promise<ActionResult> {
   }
 
   revalidatePath('/settings/finance/categories');
-  revalidatePath('/finance/monthly');
+  revalidatePath('/finance', 'layout');
   return ok();
 }
 
@@ -153,6 +168,6 @@ export async function reorderCategoriesAction(orderedIds: string[]): Promise<Act
   }
 
   revalidatePath('/settings/finance/categories');
-  revalidatePath('/finance/monthly');
+  revalidatePath('/finance', 'layout');
   return ok();
 }

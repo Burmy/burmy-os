@@ -37,6 +37,7 @@ export async function GET(request: Request): Promise<Response> {
   const raw: {
     year?: string;
     month?: string;
+    day?: string;
     category?: string;
     type?: string;
     status?: string;
@@ -48,6 +49,7 @@ export async function GET(request: Request): Promise<Response> {
   };
   setIfPresent('year', 'year');
   setIfPresent('month', 'month');
+  setIfPresent('day', 'day');
   setIfPresent('category', 'category');
   setIfPresent('type', 'type');
   setIfPresent('status', 'status');

@@ -10,6 +10,7 @@ import {
 import { StickyNote } from 'lucide-react';
 import { useState } from 'react';
 
+import { CategoryIcon } from '@/components/finance/category-icon';
 import { InlineEditText } from '@/components/finance/inline-edit-text';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
@@ -19,6 +20,7 @@ import {
   type ManualTransactionType,
   takesCategory,
 } from '@/server/finance/classify/manual';
+import { resolveCategoryAppearance } from '@/server/finance/category-appearance';
 import { cents, format } from '@/server/finance/money';
 
 /**
@@ -82,6 +84,10 @@ export interface CategoryOption {
   readonly id: string;
   readonly name: string;
   readonly archivedAt?: Date | string | null;
+  /** For the category's icon and color — see `category-appearance.ts`. */
+  readonly sortOrder?: number;
+  readonly icon?: string | null;
+  readonly color?: string | null;
 }
 
 /**
@@ -151,7 +157,12 @@ export function CategoryPicker({
           </SelectItem>
           {categories.map((category) => (
             <SelectItem key={category.id} value={category.id}>
-              {category.archivedAt ? `${category.name} (archived)` : category.name}
+              <span className="flex min-w-0 items-center gap-2">
+                <CategoryIcon appearance={resolveCategoryAppearance(category)} size="xs" />
+                <span className="truncate">
+                  {category.archivedAt ? `${category.name} (archived)` : category.name}
+                </span>
+              </span>
             </SelectItem>
           ))}
         </SelectContent>

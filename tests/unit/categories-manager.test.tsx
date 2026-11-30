@@ -47,6 +47,8 @@ function category(name: string, sortOrder: number, archived = false): Category {
     slug: name.toLowerCase(),
     kind: 'spending',
     sortOrder,
+    icon: null,
+    color: null,
     archivedAt: archived ? new Date('2026-01-01') : null,
   };
 }

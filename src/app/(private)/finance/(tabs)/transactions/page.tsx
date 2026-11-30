@@ -52,6 +52,7 @@ export default async function TransactionsPage({
   const raw: {
     year?: string;
     month?: string;
+    day?: string;
     category?: string;
     type?: string;
     status?: string;
@@ -62,6 +63,8 @@ export default async function TransactionsPage({
   if (yearParam) raw.year = yearParam;
   const monthParam = readParam(params.month);
   if (monthParam) raw.month = monthParam;
+  const dayParam = readParam(params.day);
+  if (dayParam) raw.day = dayParam;
   const categoryParam = readParam(params.category);
   if (categoryParam) raw.category = categoryParam;
   const typeParam = readParam(params.type);

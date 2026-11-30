@@ -175,6 +175,18 @@ describe('listTransactionsLedger', () => {
     expect(page.rows.map((r) => r.id)).toEqual([match]);
   });
 
+  it('filters to one day of the month — the spending calendar’s click-through', async () => {
+    const owner = await makeOwner('owner@burmy.test');
+    const accountId = await makeAccountId(owner);
+    const onTheDay = await seedTransaction({ ownerId: owner, accountId, date: '2026-03-14' });
+    await seedTransaction({ ownerId: owner, accountId, date: '2026-03-15' });
+    await seedTransaction({ ownerId: owner, accountId, date: '2026-04-14' }); // same day, other month
+
+    const page = await transactions.listTransactionsLedger(owner, { year: 2026, month: 3, day: 14 }, 1);
+    expect(page.rows.map((r) => r.id)).toEqual([onTheDay]);
+    expect((await transactions.getLedgerSummary(owner, { year: 2026, month: 3, day: 14 })).totalCount).toBe(1);
+  });
+
   it('"uncategorized" filters to category_id IS NULL', async () => {
     const owner = await makeOwner('owner@burmy.test');
     const accountId = await makeAccountId(owner);

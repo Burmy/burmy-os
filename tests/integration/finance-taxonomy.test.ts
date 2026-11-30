@@ -162,6 +162,30 @@ describe('categories', () => {
     expect(list.map((c) => c.sortOrder)).toEqual([0, 1, 2]);
   });
 
+  it('stores a picked icon and color, keeps them when an edit omits them, and clears them with null', async () => {
+    const owner = await makeOwner('owner@burmy.test');
+    const food = await categories.createCategory(owner, {
+      name: 'Food',
+      slug: 'food',
+      kind: 'spending',
+      icon: 'coffee',
+      color: 'cat-9',
+    });
+    expect([food.icon, food.color]).toEqual(['coffee', 'cat-9']);
+
+    const renamed = await categories.updateCategory(owner, food.id, { name: 'Eating out', slug: 'eating-out', kind: 'spending' });
+    expect([renamed.icon, renamed.color]).toEqual(['coffee', 'cat-9']);
+
+    const cleared = await categories.updateCategory(owner, food.id, {
+      name: 'Eating out',
+      slug: 'eating-out',
+      kind: 'spending',
+      icon: null,
+      color: null,
+    });
+    expect([cleared.icon, cleared.color]).toEqual([null, null]);
+  });
+
   it('rejects two LIVE categories with the same name, case-insensitively', async () => {
     const owner = await makeOwner('owner@burmy.test');
     await categories.createCategory(owner, { name: 'Travel', slug: 'travel', kind: 'spending' });

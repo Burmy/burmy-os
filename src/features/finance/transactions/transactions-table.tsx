@@ -157,6 +157,8 @@ export function TransactionsTable({
     if (!value || value === 'all') params.delete(key);
     else params.set(key, value);
     params.delete('page'); // any filter change starts back at page 1
+    // A day belongs to one month of one year; changing either drops it.
+    if (key === 'year' || key === 'month') params.delete('day');
     navigate(params.size > 0 ? `${pathname}?${params.toString()}` : pathname);
   }
 
@@ -311,6 +313,20 @@ export function TransactionsTable({
             ...Array.from({ length: 12 }, (_, i) => [String(i + 1), MONTH_NAMES[i]!] as [string, string]),
           ]}
         />
+        {filters.month !== undefined ? (
+          <FilterSelect
+            label="Day"
+            value={filters.day ? String(filters.day) : 'all'}
+            onChange={(value) => setFilter('day', value === 'all' ? undefined : value)}
+            options={[
+              ['all', 'All days'],
+              ...Array.from(
+                { length: new Date(Date.UTC(filters.year, filters.month, 0)).getUTCDate() },
+                (_, i) => [String(i + 1), String(i + 1)] as [string, string],
+              ),
+            ]}
+          />
+        ) : null}
         <FilterSelect
           label="Category"
           value={filters.categoryId ?? 'all'}
