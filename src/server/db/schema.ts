@@ -44,11 +44,6 @@ export const accountTypeEnum = pgEnum('account_type', [
   'credit_card',
   'brokerage',
   'cash',
-  // Balance-only accounts for net worth (2026-11-30): a home's or car's
-  // estimated value, and a loan such as a mortgage. Never imported into —
-  // statements route only to checking/credit_card (`resolveHiddenAccount`).
-  'property',
-  'loan',
 ]);
 
 /** Drives grid sectioning and subtotals. See FINANCE.md "The monthly grid". */
@@ -447,17 +442,6 @@ export const financeImports = pgTable(
      */
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     committedAt: timestamp('committed_at', { withTimezone: true }),
-    /**
-     * The balance the statement itself states ("Ending balance as of
-     * 10/30/2026"), read at upload from the deposit export's summary block
-     * (2026-11-30, for net worth). Held here because the raw file is deleted
-     * the moment it is parsed (invariant 6) while the balance only becomes a
-     * fact once the import is committed — `commitImport` turns it into a
-     * `finance_balance_snapshots` row then. NULL for a format with no summary
-     * (the card export states no balance).
-     */
-    statementEndingBalanceCents: bigint('statement_ending_balance_cents', { mode: 'number' }),
-    statementEndingDate: date('statement_ending_date', { mode: 'string' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

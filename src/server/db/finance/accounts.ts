@@ -30,7 +30,7 @@ import { DuplicateNameError, NotFoundError, isUniqueViolation } from './errors';
  * spending is explicitly not tracked in V1, so offering the option would invite
  * data the importer has no way to produce.
  */
-export const ACCOUNT_TYPES = ['checking', 'savings', 'credit_card', 'brokerage', 'property', 'loan'] as const;
+export const ACCOUNT_TYPES = ['checking', 'savings', 'credit_card', 'brokerage'] as const;
 
 export type AccountType = (typeof ACCOUNT_TYPES)[number];
 

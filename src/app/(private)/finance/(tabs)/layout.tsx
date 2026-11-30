@@ -38,8 +38,6 @@ export default async function FinanceTabsLayout({
     // Subscriptions and bills found in the history, with a 30-day calendar
     // (owner request, 2026-11-30).
     { href: '/finance/recurring', label: 'Recurring' },
-    // Stated balances over time (owner request, 2026-11-30).
-    { href: '/finance/net-worth', label: 'Net worth' },
   ];
 
   return (

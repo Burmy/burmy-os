@@ -336,38 +336,18 @@ everything else in the model, which is flow.
 **Never derived from transfer flows.** Once interest or market movement is involved, a derived balance
 drifts from reality permanently and silently.
 
-### Net worth (built 2026-11-30)
+### Net worth — built and removed the same day (2026-11-30)
 
-The **Net worth** tab is built on `finance_balance_snapshots` (one row per account per date). Rows
-come from exactly two places:
+A **Net worth** tab shipped in `3379e86` and was removed at the owner's request hours later: "too much
+unverified stuff". Apart from the checking statement's closing balance, every figure was typed by hand
+(investments, house value, car value, mortgage owed), so the headline number rested mostly on
+estimates. That is the opposite of the rest of Finance, where every figure comes from transactions.
 
-1. **A committed checking statement's own closing balance.** The BoA deposit export states
-   "Ending balance as of MM/DD/YYYY". `readSummary` now keeps that date (`StatementSummary
-   .endingDate`). Upload stores the balance and date on `finance_imports` (migration `0023`, because
-   the raw file is deleted at parse), and `commitImport` writes the snapshot with note
-   `STATEMENT_BALANCE_NOTE`. A discarded import records nothing. The card export states no balance,
-   so the card is typed.
-2. **The owner typing balances** for a date on the Net worth tab. A blank field leaves the last
-   balance in place.
-
-**Account types.** Balance-only accounts (savings, investments, house, car, mortgage, other loans)
-are ordinary `finance_accounts` rows. Migration `0023` added the types `property` and `loan`
-(`BALANCE_ACCOUNT_KINDS` maps the owner's choice to a type). Statements are never routed to them:
-upload resolves only to the checking or card account (`resolveHiddenAccount`), and an account with no
-transactions never affects statement coverage, because that query is an inner join.
-
-**Arithmetic (`server/finance/net-worth.ts`, pure, via `money.ts`).** A snapshot holds the balance as
-the institution shows it: money held for an asset, money **owed** for a debt (`credit_card`, `loan`),
-both positive. Net worth = assets − debts. This is not the transaction sign convention, because a
-balance is a state, not a movement. Each month-end figure uses every account's latest snapshot on or
-before that day (carry-forward), so a house valued once keeps counting. "Change in {month}" compares
-the newest month with any recorded balance against the month before it. The old `cash` history
-account is left out.
-
-**What is deliberately not built.** Nothing is fetched from Fidelity or any institution (invariant
-3). Market-price lookups for holdings were offered and declined in favour of typing the monthly total.
-No free API gives a reliable home value, so the house is an estimate typed now and then, with its
-as-of date shown.
+Migration `0024` reverses `0023`. It deletes any `property`/`loan` account, recreates `account_type`
+without those two values, and drops `finance_imports.statement_ending_balance_cents` and
+`statement_ending_date`. `finance_balance_snapshots` stays, unused and empty, as it was from M1 until
+that day. **Do not rebuild net worth on typed balances.** Any revisit needs a source of balances the
+owner trusts, and must still respect invariant 3 (no bank connections).
 
 ---
 
@@ -1428,7 +1408,7 @@ and bank text wrap to two lines instead of being cut off.
 Owner answers: the car payoff stays ordinary spending; show money moved to savings; add a list of
 recurring charges with a bills calendar; fold Review into Transactions. Declined: budgets,
 year-over-year, partial-month chart styling, and the day-to-day tools (rules screen, account filter,
-splits, reimbursements). Net worth is next, as its own piece.
+splits, reimbursements). Net worth followed as its own piece and was then removed (see "Balances").
 
 **Review is gone; its worklist is Transactions' "Needs category" filter.** That filter gained
 Review's bulk assignment: tick rows, choose a category, "Set category for N". Only rows that take a

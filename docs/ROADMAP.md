@@ -1485,8 +1485,14 @@ dashboard lists use display names. No migration.
 time. Checking's balance is read from each committed statement's stated closing balance; every
 other account (card, savings, investments, house, car, mortgage) is typed monthly. **Migration
 `0023`** (additive: account types `property` and `loan`, plus the statement's closing balance and
-date on `finance_imports`) must be applied to production before the code deploys. See
-`docs/FINANCE.md`, "Net worth".
+date on `finance_imports`) must be applied to production before the code deploys.
+
+**Net worth removed, same day** (owner: "too much unverified stuff"): the tab, its code and its tests
+are gone. **Migration `0024`** reverses `0023`: it deletes the house/car `property` accounts, recreates
+`account_type` without `property`/`loan`, and drops the two `finance_imports` columns. This is the
+reverse of the usual order. Apply `0024` to production AFTER the new code has deployed: the `0023`
+code still writes and reads those columns on every upload and commit, and the new code reads neither.
+See `docs/FINANCE.md`, "Balances".
 
 ## ▶ RESUME HERE
 

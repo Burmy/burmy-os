@@ -195,13 +195,6 @@ describe('BoA deposit: the statement reconciles to itself', () => {
     expect(result.summary?.beginningBalance).toBe(1045000);
   });
 
-  it('reads the ending balance’s own date, for net worth', () => {
-    // "Ending balance as of 06/11/2026,,"8,228.57"" in the fixture.
-    const result = parseBoaDeposit(deposit);
-    expect(result.summary?.endingDate).toBe('2026-06-11');
-    expect(result.summary?.endingBalance).toBe(822857);
-  });
-
   it('reconciles credits, debits and the ending balance to the cent', () => {
     // Verified against the real export before redaction, and preserved by
     // recomputing the totals after substitution. This is the strongest

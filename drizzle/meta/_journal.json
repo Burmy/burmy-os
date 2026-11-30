@@ -169,6 +169,13 @@
       "when": 1796061628210,
       "tag": "0023_purple_malice",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796070740715,
+      "tag": "0024_open_riptide",
+      "breakpoints": true
     }
   ]
 }

@@ -17,7 +17,6 @@ import { getDb } from '@/server/db';
 import type { AccountType } from '@/server/db/finance/accounts';
 import {
   financeAccounts,
-  financeBalanceSnapshots,
   financeImportFiles,
   financeImportRows,
   financeImports,
@@ -48,9 +47,6 @@ import type { AdapterId } from '@/server/finance/parse/types';
 import { ImportNotReviewableError, NotFoundError } from './errors';
 import { getMerchantDisplayNames, renameMerchant } from './merchant-memory';
 import { listTypeRules, recordTypeRuleMatches, rememberTypeChoice } from './type-rules';
-
-/** Marks a balance snapshot that came from a statement rather than the owner's typing. */
-export const STATEMENT_BALANCE_NOTE = 'From statement';
 
 /** Enforced client-side too, but the server never trusts that. */
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
@@ -276,8 +272,6 @@ export interface StageImportInput {
   readonly fileSha256: string;
   readonly adapter: AdapterId;
   readonly rows: readonly StageRowInput[];
-  /** The balance the statement states, when its format states one — see `finance_imports.statement_ending_balance_cents`. */
-  readonly statementEnding?: { readonly balanceCents: number; readonly date: string };
 }
 
 /**
@@ -308,8 +302,6 @@ export async function createStagedImport(
         dateRangeStart,
         dateRangeEnd,
         expiresAt,
-        statementEndingBalanceCents: input.statementEnding?.balanceCents ?? null,
-        statementEndingDate: input.statementEnding?.date ?? null,
       })
       .returning({ id: financeImports.id });
     if (!importRow) throw new Error('Import insert returned no row');
@@ -763,7 +755,7 @@ function classifyRow(
   // actually selected in `commitImport()`) — not the narrower `AccountType`
   // from `db/finance/accounts`, which excludes `cash` and is only ever
   // reachable via manual entry, never an import.
-  accountType: 'checking' | 'savings' | 'credit_card' | 'brokerage' | 'cash' | 'property' | 'loan',
+  accountType: 'checking' | 'savings' | 'credit_card' | 'brokerage' | 'cash',
   match: QualifiedCounterpart | undefined,
   categoryId: string | null,
   categorizationSource: 'manual' | 'merchant_memory' | null,
@@ -868,8 +860,6 @@ export async function commitImport(ownerId: string, importId: string): Promise<C
         status: financeImports.status,
         accountId: financeAccounts.id,
         accountType: financeAccounts.type,
-        statementEndingBalanceCents: financeImports.statementEndingBalanceCents,
-        statementEndingDate: financeImports.statementEndingDate,
       })
       .from(financeImports)
       .innerJoin(financeImportFiles, eq(financeImportFiles.importId, financeImports.id))
@@ -1175,26 +1165,6 @@ export async function commitImport(ownerId: string, importId: string): Promise<C
       .update(financeImports)
       .set({ status: 'committed', committedAt: new Date(), updatedAt: new Date() })
       .where(eq(financeImports.id, importId));
-
-    // The statement's own closing balance becomes the account's balance on
-    // that date (net worth, 2026-11-30). Stated by the bank, never derived
-    // from transaction flows (FINANCE.md, "Balances"). A balance the owner
-    // typed for the same day is replaced: the statement is the bank's word.
-    if (imp.statementEndingBalanceCents !== null && imp.statementEndingDate !== null) {
-      await tx
-        .insert(financeBalanceSnapshots)
-        .values({
-          ownerId,
-          accountId,
-          asOfDate: imp.statementEndingDate,
-          balanceCents: imp.statementEndingBalanceCents,
-          note: STATEMENT_BALANCE_NOTE,
-        })
-        .onConflictDoUpdate({
-          target: [financeBalanceSnapshots.accountId, financeBalanceSnapshots.asOfDate],
-          set: { balanceCents: imp.statementEndingBalanceCents, note: STATEMENT_BALANCE_NOTE },
-        });
-    }
 
     return {
       importedCount: toInsert.length,

@@ -60,9 +60,6 @@ const SUMMARY_LABELS = {
  */
 function readSummary(rows: readonly string[][], headerIndex: number): StatementSummary | null {
   const found: Partial<Record<keyof typeof SUMMARY_LABELS, Cents>> = {};
-  // The ending balance's own date, for net worth (2026-11-30). Optional: a
-  // label without a readable date still yields a summary, just an undated one.
-  let endingDate: string | undefined;
 
   // Only the lines ABOVE the real header. A transaction whose description happens
   // to start with "Total debits" must not be mistaken for the summary.
@@ -75,10 +72,6 @@ function readSummary(rows: readonly string[][], headerIndex: number): StatementS
 
     for (const [key, pattern] of Object.entries(SUMMARY_LABELS)) {
       if (!pattern.test(label)) continue;
-      if (key === 'ending') {
-        const date = /as of (\d{2})\/(\d{2})\/(\d{4})/i.exec(label);
-        if (date) endingDate = `${date[3]}-${date[1]}-${date[2]}`;
-      }
       try {
         found[key as keyof typeof SUMMARY_LABELS] = parseMoney(value);
       } catch {
@@ -98,7 +91,6 @@ function readSummary(rows: readonly string[][], headerIndex: number): StatementS
     endingBalance: ending,
     totalCredits: credits,
     totalDebits: debits,
-    ...(endingDate ? { endingDate } : {}),
   };
 }
 
