@@ -172,7 +172,7 @@ test.describe('review queue', () => {
     await row.getByLabel(/^Category for/).click();
     await page.getByRole('option', { name: 'Restaurants' }).click();
 
-    await expect(page.getByText('Nothing here')).toBeVisible();
+    await expect(page.getByText('Nothing to review')).toBeVisible();
 
     // And the banner is gone once back on Finance — the exception queue
     // really is empty now, not just the page we happened to be looking at.
@@ -191,6 +191,9 @@ test.describe('review queue', () => {
     expect(committed?.categorization_source).toBe('manual');
   });
 
+  // On Transactions since 2026-11-30: Review lists only rows that need a
+  // category, and a linked pair never does. The ledger's type picker carries
+  // the same "Linked to … unlinks both" warning Review used to.
   test('correcting one leg of a matched pair unlinks both sides', async ({ page }) => {
     await signIntoApp(page);
 
@@ -220,7 +223,7 @@ test.describe('review queue', () => {
     });
     await linkCounterparts(checkingLeg, cardLeg);
 
-    await page.goto('/finance/review?status=all');
+    await page.goto('/finance/transactions');
     await expect(page.getByText('Online Banking payment to CRD 9903')).toBeVisible();
 
     const row = page.getByRole('row', { name: /Online Banking payment/ });
@@ -254,54 +257,31 @@ test.describe('review queue', () => {
     expect(former?.counterpart_transaction_id).toBeNull();
   });
 
-  // Rewritten, not deleted. This pair used to assert a collapsible "Filters"
-  // disclosure — closed by default, opened by a click or by a non-default URL
-  // filter. That disclosure was removed on purpose (see `filter-bar.tsx`: "a
-  // click to reveal three controls that fit on one line"), and status moved
-  // from a select to chips at the same time. Both tests kept asserting the old
-  // shape and nothing caught it, because CI had never run them.
-  //
-  // What is still worth testing is the contract underneath: every filter
-  // control is reachable, and a filter in the URL really is applied.
-  test('shows every filter control immediately, with no disclosure to open', async ({ page }) => {
+  // Review is a worklist since 2026-11-30: the rows that need a category, and
+  // nothing else — no filters, no status chips. It replaces two tests that
+  // asserted those controls. An old link carrying `?status=all` must still
+  // load, and must still show only the worklist.
+  test('lists only transactions that need a category, with no filter controls', async ({ page }) => {
     await signIntoApp(page);
 
     const ownerId = await getOwnerId();
     const accountId = await seedAccount(ownerId);
     await seedTransaction({ ownerId, accountId, description: 'ONE THING TO REVIEW' });
-
-    await page.goto('/finance/review');
-    await expect(page.getByText('ONE THING TO REVIEW')).toBeVisible();
-
-    // The disclosure is gone — asserted directly, so re-introducing one fails
-    // here rather than silently changing the page's behaviour.
-    await expect(page.getByRole('button', { name: 'Filters', exact: true })).toHaveCount(0);
-
-    // `exact` matters: a second "Category for selected transactions" select
-    // appears for bulk assignment, and a substring match would find both.
-    await expect(page.getByRole('combobox', { name: 'Category', exact: true })).toBeVisible();
-    await expect(page.getByRole('combobox', { name: 'Type', exact: true })).toBeVisible();
-    // Status is chips now, not a select. Anchored so it cannot match another
-    // control whose name merely contains the word.
-    await expect(page.getByRole('button', { name: /^Needs review/ })).toBeVisible();
-  });
-
-  test('a non-default filter in the URL is applied and shown as active', async ({ page }) => {
-    await signIntoApp(page);
-
-    const ownerId = await getOwnerId();
-    const accountId = await seedAccount(ownerId);
     await seedTransaction({ ownerId, accountId, reviewStatus: 'confirmed', description: 'ALREADY CONFIRMED' });
 
-    // status=all differs from the needs_review default, so a confirmed row is
-    // visible AND the chip for that status reads as the active one.
     await page.goto('/finance/review?status=all');
-    await expect(page.getByText('ALREADY CONFIRMED')).toBeVisible();
-    await expect(page.getByRole('button', { name: /^All/ })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByRole('button', { name: /^Needs review/ })).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByText('ONE THING TO REVIEW')).toBeVisible();
+    await expect(page.getByText('ALREADY CONFIRMED')).toHaveCount(0);
+    await expect(page.getByText('1 transaction need a category')).toBeVisible();
+
+    await expect(page.getByRole('combobox', { name: 'Category', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('combobox', { name: 'Type', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Needs review/ })).toHaveCount(0);
   });
 
-  test('bulk category assignment with "remember" writes merchant memory for every distinct merchant selected', async ({
+  // No "Remember" checkbox since 2026-11-30: a hand-picked category always
+  // teaches future imports, so bulk assignment always writes memory.
+  test('bulk category assignment writes merchant memory for every distinct merchant selected', async ({
     page,
   }) => {
     await signIntoApp(page);
@@ -319,7 +299,6 @@ test.describe('review queue', () => {
 
     await page.getByRole('combobox', { name: 'Category for selected transactions' }).click();
     await page.getByRole('option', { name: 'Shopping' }).click();
-    await page.getByRole('checkbox', { name: 'Remember these merchants' }).check();
     await page.getByRole('button', { name: 'Set category for 3' }).click();
 
     await expect(page.getByText('3 transactions updated')).toBeVisible();

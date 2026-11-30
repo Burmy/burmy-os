@@ -34,6 +34,20 @@ export class NotFoundError extends Error {
 }
 
 /** The import is not in `review` status — already committed, discarded, or mid-commit. */
+/**
+ * A category sent for a transfer or card payment — types that never appear in
+ * any total and so take no category (`takesCategory`). The pickers never offer
+ * it; this is the server refusing a stale tab or a hand-made request.
+ */
+export class CategoryNotApplicableError extends Error {
+  constructor() {
+    super(
+      'Card payments and transfers are not counted in any total, so they do not take a category.',
+    );
+    this.name = 'CategoryNotApplicableError';
+  }
+}
+
 export class ImportNotReviewableError extends Error {
   constructor(readonly status: string) {
     super(`This import is ${status.replace(/_/g, ' ')}, not awaiting review.`);

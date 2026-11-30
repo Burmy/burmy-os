@@ -160,3 +160,35 @@ describe('isKnownCardPaymentReceived', () => {
     expect(isKnownCardPaymentReceived('credit_card', 'PAYMENT FROM CHK 2288 CONF#', -8815)).toBe(false);
   });
 });
+
+describe('findQualifyingCounterpart — legs typed by hand', () => {
+  // Typed by hand as a card payment at import. Until 2026-11-30 such a leg
+  // could never be linked, which left 25 of the owner's real payments unpaired.
+  const handTypedChecking: CounterpartCandidate = {
+    id: 'checking-txn',
+    amountCents: 4250,
+    description: 'Online Banking payment to CRD 9903 Confirmation# handtyped1',
+    accountType: 'checking',
+    lockedType: 'credit_card_payment',
+  };
+
+  it('links a hand-typed candidate when the match agrees with the type picked', () => {
+    expect(findQualifyingCounterpart('handtyped1', -4250, 'credit_card', [handTypedChecking])).toEqual({
+      id: 'checking-txn',
+      transactionType: 'credit_card_payment',
+    });
+  });
+
+  it('refuses a hand-typed candidate whose picked type disagrees — the owner decided', () => {
+    const typedAsTransfer: CounterpartCandidate = { ...handTypedChecking, lockedType: 'transfer' };
+    expect(findQualifyingCounterpart('handtyped1', -4250, 'credit_card', [typedAsTransfer])).toBeNull();
+  });
+
+  it('applies the same rule to THIS row when it was typed by hand', () => {
+    const untouched: CounterpartCandidate = { ...handTypedChecking, lockedType: null };
+    expect(
+      findQualifyingCounterpart('handtyped1', -4250, 'credit_card', [untouched], 'credit_card_payment'),
+    ).toEqual({ id: 'checking-txn', transactionType: 'credit_card_payment' });
+    expect(findQualifyingCounterpart('handtyped1', -4250, 'credit_card', [untouched], 'transfer')).toBeNull();
+  });
+});

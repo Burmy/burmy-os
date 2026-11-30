@@ -3,7 +3,7 @@
 import { z } from 'zod';
 
 import { requireOwner } from '@/server/auth/owner';
-import { NotFoundError } from '@/server/db/finance/errors';
+import { CategoryNotApplicableError, NotFoundError } from '@/server/db/finance/errors';
 import {
   bulkUpdateCategory,
   previewMerchantRule,
@@ -30,11 +30,15 @@ import { type ActionResult, fail, ok } from './action-result';
  * = 'manual_confirmation'`, and opt-in remember-merchant semantics with zero
  * new business logic.
  *
- * Used from TWO surfaces — the Transactions ledger and the Monthly grid's
- * drill-down dialog — and visible on a THIRD, the review queue, since
- * assigning a category is what takes a row out of it. All three are
- * revalidated together by `revalidateTransactionSurfaces`, which is shared
- * with `review/actions.ts` so the two cannot drift apart again.
+ * Used from THREE surfaces — the Transactions ledger, the Monthly grid's
+ * drill-down dialog and the review queue. All three are revalidated together
+ * by `revalidateTransactionSurfaces`.
+ *
+ * Every caller passes `rememberMerchant: true`: since 2026-11-30 a category the
+ * owner picks by hand always teaches future imports, on every page. Before
+ * that, Review had an opt-in checkbox and Transactions remembered only if the
+ * "apply to this merchant" dialog appeared AND was accepted — while that dialog
+ * told the owner future imports would follow "either way". See FINANCE.md.
  */
 
 const transactionIdSchema = z.string().uuid();
@@ -42,7 +46,7 @@ const categoryIdSchema = z.string().uuid();
 const transactionTypeSchema = z.enum(MANUAL_TRANSACTION_TYPES);
 
 function toResult(error: unknown): ActionResult {
-  if (error instanceof NotFoundError) return fail(error.message);
+  if (error instanceof NotFoundError || error instanceof CategoryNotApplicableError) return fail(error.message);
   // A bug or a security refusal. Let it propagate rather than rendering it as
   // a field error.
   throw error;

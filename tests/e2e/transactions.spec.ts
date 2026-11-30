@@ -235,10 +235,19 @@ test.describe('transactions ledger', () => {
 
     await page.goto('/finance/transactions?year=2026');
     const row = page.getByRole('row', { name: /UNRESOLVED CHARGE/ });
-    await expect(row.getByText('Needs review')).toBeVisible();
+    // No status column since 2026-11-30 — the row's category picker carries
+    // the only flag that matters, and it clears once a category is picked.
+    await expect(row.getByText('Needs a category')).toBeVisible();
     await row.getByLabel(/^Category for/).click();
     await page.getByRole('option', { name: 'Groceries' }).click();
-    await expect(row.getByText('Confirmed')).toBeVisible();
+    await expect(row.getByLabel(/^Category for/)).toHaveText('Groceries');
+    await expect(row.getByText('Needs a category')).toHaveCount(0);
+    // Both assertions above pass on OPTIMISTIC state, before the Server Action
+    // lands (CLAUDE.md, "An e2e assertion right after a mutation…"). The old
+    // version waited on a "Confirmed" badge, which only changed after the
+    // server answered; the toast is that sync point now — it is raised after
+    // the action returns, never optimistically.
+    await expect(page.getByText('Updated', { exact: true })).toBeVisible();
 
     await page.goto('/finance/monthly?year=2026');
     const mayRowAfter = page.getByRole('row').filter({ has: page.getByRole('cell', { name: 'May', exact: true }) });

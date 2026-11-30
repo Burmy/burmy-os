@@ -7,16 +7,20 @@
  */
 
 import { alias } from 'drizzle-orm/pg-core';
-import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, notInArray, or, sql } from 'drizzle-orm';
 import { cache } from 'react';
 
 import { getDb } from '@/server/db';
 import { financeAccounts, financeCategories, financeMerchantMemory, financeTransactions } from '@/server/db/schema';
-import { reviewStatusForCorrection } from '@/server/finance/classify/manual';
+import {
+  CATEGORYLESS_TRANSACTION_TYPES,
+  reviewStatusForCorrection,
+  takesCategory,
+} from '@/server/finance/classify/manual';
 import { defaultTransactionType, reviewStatusFor } from '@/server/finance/import/staging';
 import { merchantKeyFrom } from '@/server/finance/merchant';
 import { fromDb } from '@/server/finance/money';
-import { NotFoundError } from './errors';
+import { CategoryNotApplicableError, NotFoundError } from './errors';
 
 export type TransactionType = (typeof financeTransactions.$inferSelect)['transactionType'];
 export type ReviewStatus = (typeof financeTransactions.$inferSelect)['reviewStatus'];
@@ -137,6 +141,7 @@ export async function updateTransactionCategory(
       .where(and(eq(financeTransactions.id, transactionId), eq(financeTransactions.ownerId, ownerId)))
       .limit(1);
     if (!txn) throw new NotFoundError('Transaction');
+    if (categoryId !== null && !takesCategory(txn.transactionType)) throw new CategoryNotApplicableError();
 
     await tx
       .update(financeTransactions)
@@ -205,13 +210,22 @@ export async function updateTransactionType(
       .limit(1);
     if (!txn) throw new NotFoundError('Transaction');
 
+    // Becoming a transfer or card payment drops the category: the row leaves
+    // every total, so a category would only file it under a column it never
+    // reaches (a card payment showing "Amazon"). The reverse direction leaves
+    // the category alone — there is none to restore, and the row then simply
+    // needs one, which `reviewStatusForCorrection` reports.
+    const categoryId = takesCategory(transactionType) ? txn.categoryId : null;
+
     await tx
       .update(financeTransactions)
       .set({
         transactionType,
         typeSource: 'manual_confirmation',
         counterpartTransactionId: null,
-        reviewStatus: reviewStatusForCorrection(txn.categoryId, transactionType),
+        categoryId,
+        categorizationSource: categoryId === null ? null : txn.categorizationSource,
+        reviewStatus: reviewStatusForCorrection(categoryId, transactionType),
         updatedAt: new Date(),
       })
       .where(and(eq(financeTransactions.id, transactionId), eq(financeTransactions.ownerId, ownerId)));
@@ -375,7 +389,15 @@ export async function previewMerchantRule(
     })
     .from(financeTransactions)
     .leftJoin(financeCategories, eq(financeCategories.id, financeTransactions.categoryId))
-    .where(and(eq(financeTransactions.ownerId, ownerId), isNotNull(financeTransactions.normalizedMerchant)))
+    .where(
+      and(
+        eq(financeTransactions.ownerId, ownerId),
+        isNotNull(financeTransactions.normalizedMerchant),
+        // A card payment or transfer from the same "merchant" takes no
+        // category — never offer to move one into this one.
+        notInArray(financeTransactions.transactionType, [...CATEGORYLESS_TRANSACTION_TYPES]),
+      ),
+    )
     .orderBy(desc(financeTransactions.transactionDate));
 
   const willMove: MerchantRuleMatch[] = [];
@@ -436,7 +458,15 @@ export async function bulkUpdateCategory(
         reviewStatus: 'confirmed',
         updatedAt: new Date(),
       })
-      .where(and(eq(financeTransactions.ownerId, ownerId), inArray(financeTransactions.id, transactionIds)))
+      .where(
+        and(
+          eq(financeTransactions.ownerId, ownerId),
+          inArray(financeTransactions.id, transactionIds),
+          // Same refusal as the single-row write: a transfer or card payment
+          // in the selection is skipped, not filed. The returned count says so.
+          notInArray(financeTransactions.transactionType, [...CATEGORYLESS_TRANSACTION_TYPES]),
+        ),
+      )
       .returning({ id: financeTransactions.id, normalizedMerchant: financeTransactions.normalizedMerchant });
 
     if (rememberMerchant) {
@@ -537,6 +567,13 @@ export interface LedgerTransaction {
   readonly categorizationSource: string | null;
   readonly typeSource: string;
   readonly notes: string | null;
+  /**
+   * The other leg's account, when this is one side of a linked transfer or
+   * card payment — the type picker warns that changing the type unlinks both.
+   * Review used to be the only place this showed; a linked pair never needs a
+   * category, so since 2026-11-30 it never appears there.
+   */
+  readonly counterpartAccountName: string | null;
 }
 
 const ledgerSelection = {
@@ -553,6 +590,7 @@ const ledgerSelection = {
   categorizationSource: financeTransactions.categorizationSource,
   typeSource: financeTransactions.typeSource,
   notes: financeTransactions.notes,
+  counterpartAccountName: counterpartAccount.name,
 } as const;
 
 export const LEDGER_PAGE_SIZE = 100;
@@ -576,6 +614,8 @@ export async function listTransactionsLedger(
       .select(ledgerSelection)
       .from(financeTransactions)
       .leftJoin(financeCategories, eq(financeCategories.id, financeTransactions.categoryId))
+      .leftJoin(counterpartTxn, eq(counterpartTxn.id, financeTransactions.counterpartTransactionId))
+      .leftJoin(counterpartAccount, eq(counterpartAccount.id, counterpartTxn.accountId))
       .where(and(...conditions))
       .orderBy(desc(financeTransactions.transactionDate), desc(financeTransactions.id))
       .limit(LEDGER_PAGE_SIZE)
@@ -691,24 +731,6 @@ export async function getLedgerSummary(ownerId: string, filters: LedgerFilters):
   return { ...(row ?? { totalCount: 0, needsReviewCount: 0 }), statusCounts };
 }
 
-/**
- * Review's own status facet counts. Review has no aggregate of its own —
- * only `listTransactionsForReview` — so this is the equivalent of
- * `getLedgerSummary`'s status counts for that page's narrower filter shape,
- * and it follows the identical "drop the status condition" rule.
- */
-export async function getReviewStatusCounts(
-  ownerId: string,
-  filters: ReviewFilters,
-): Promise<StatusFacetCounts> {
-  const conditions: ReturnType<typeof ledgerConditions> = [eq(financeTransactions.ownerId, ownerId)];
-  if (filters.categoryId === 'uncategorized') conditions.push(isNull(financeTransactions.categoryId));
-  else if (filters.categoryId) conditions.push(eq(financeTransactions.categoryId, filters.categoryId));
-  if (filters.transactionType) conditions.push(eq(financeTransactions.transactionType, filters.transactionType));
-
-  return statusFacetCounts(ownerId, conditions);
-}
-
 /** One more than the export cap, so the caller can tell "exactly at the cap" from "over it" and fail visibly rather than silently truncate. */
 export const LEDGER_EXPORT_ROW_LIMIT = 20_000;
 
@@ -734,6 +756,8 @@ export async function listTransactionsForExport(
     .select(ledgerSelection)
     .from(financeTransactions)
     .leftJoin(financeCategories, eq(financeCategories.id, financeTransactions.categoryId))
+    .leftJoin(counterpartTxn, eq(counterpartTxn.id, financeTransactions.counterpartTransactionId))
+    .leftJoin(counterpartAccount, eq(counterpartAccount.id, counterpartTxn.accountId))
     .where(and(...conditions))
     .orderBy(desc(financeTransactions.transactionDate), desc(financeTransactions.id))
     .limit(LEDGER_EXPORT_ROW_LIMIT + 1);

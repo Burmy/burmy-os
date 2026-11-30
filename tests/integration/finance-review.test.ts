@@ -594,3 +594,119 @@ describe('bulkUpdateCategory', () => {
     expect(await transactions.bulkUpdateCategory(owner, [], category.id)).toBe(0);
   });
 });
+
+describe('transfers and card payments take no category (2026-11-30)', () => {
+  it('changing a categorized expense to a card payment clears its category', async () => {
+    const owner = await makeOwner('owner@burmy.test');
+    const accountId = await makeAccountId(owner);
+    const category = await categories.createCategory(owner, { name: 'Amazon', slug: 'amazon', kind: 'spending' });
+    const id = await seedTransaction({
+      ownerId: owner,
+      accountId,
+      categoryId: category.id,
+      categorizationSource: 'merchant_memory',
+      reviewStatus: 'auto',
+    });
+
+    await transactions.updateTransactionType(owner, id, 'credit_card_payment');
+
+    const txn = await getTransaction(id);
+    expect(txn?.transactionType).toBe('credit_card_payment');
+    expect(txn?.categoryId).toBeNull();
+    expect(txn?.categorizationSource).toBeNull();
+    expect(txn?.reviewStatus).toBe('confirmed');
+  });
+
+  it('changing an expense to INVESTMENT keeps the category — investments have a grid column', async () => {
+    const owner = await makeOwner('owner@burmy.test');
+    const accountId = await makeAccountId(owner);
+    const category = await categories.createCategory(owner, { name: 'Stocks', slug: 'stocks', kind: 'investment' });
+    const id = await seedTransaction({
+      ownerId: owner,
+      accountId,
+      categoryId: category.id,
+      categorizationSource: 'manual',
+      reviewStatus: 'confirmed',
+    });
+
+    await transactions.updateTransactionType(owner, id, 'investment');
+
+    const txn = await getTransaction(id);
+    expect(txn?.categoryId).toBe(category.id);
+    expect(txn?.categorizationSource).toBe('manual');
+    expect(txn?.reviewStatus).toBe('confirmed');
+  });
+
+  it('an investment with NO category needs review — it is counted, so it needs a column', async () => {
+    const owner = await makeOwner('owner@burmy.test');
+    const accountId = await makeAccountId(owner);
+    const id = await seedTransaction({ ownerId: owner, accountId, reviewStatus: 'needs_review' });
+
+    await transactions.updateTransactionType(owner, id, 'investment');
+
+    const txn = await getTransaction(id);
+    expect(txn?.transactionType).toBe('investment');
+    expect(txn?.reviewStatus).toBe('needs_review');
+  });
+
+  it('refuses a category on a card payment, and changes nothing', async () => {
+    const owner = await makeOwner('owner@burmy.test');
+    const accountId = await makeAccountId(owner);
+    const category = await categories.createCategory(owner, { name: 'Amazon', slug: 'amazon', kind: 'spending' });
+    const id = await seedTransaction({
+      ownerId: owner,
+      accountId,
+      transactionType: 'credit_card_payment',
+      typeSource: 'counterpart_match',
+      reviewStatus: 'auto',
+    });
+
+    await expect(transactions.updateTransactionCategory(owner, id, category.id, true)).rejects.toBeInstanceOf(
+      errors.CategoryNotApplicableError,
+    );
+
+    const txn = await getTransaction(id);
+    expect(txn?.categoryId).toBeNull();
+    expect(txn?.reviewStatus).toBe('auto');
+    expect((await merchantMemory.getMerchantMemoryForKeys(owner, ['TEST MERCHANT'])).size).toBe(0);
+  });
+
+  it('bulk assignment skips card payments and transfers in the selection', async () => {
+    const owner = await makeOwner('owner@burmy.test');
+    const accountId = await makeAccountId(owner);
+    const category = await categories.createCategory(owner, { name: 'Food', slug: 'food', kind: 'spending' });
+    const expenseId = await seedTransaction({ ownerId: owner, accountId });
+    const paymentId = await seedTransaction({
+      ownerId: owner,
+      accountId,
+      transactionType: 'credit_card_payment',
+      reviewStatus: 'confirmed',
+    });
+
+    const updated = await transactions.bulkUpdateCategory(owner, [expenseId, paymentId], category.id);
+
+    expect(updated).toBe(1);
+    expect((await getTransaction(expenseId))?.categoryId).toBe(category.id);
+    expect((await getTransaction(paymentId))?.categoryId).toBeNull();
+  });
+
+  it('the merchant-rule preview never offers a card payment from the same merchant', async () => {
+    const owner = await makeOwner('owner@burmy.test');
+    const accountId = await makeAccountId(owner);
+    const category = await categories.createCategory(owner, { name: 'Amazon', slug: 'amazon', kind: 'spending' });
+    const subject = await seedTransaction({ ownerId: owner, accountId, normalizedMerchant: 'CHASE CREDIT CRD' });
+    const otherExpense = await seedTransaction({ ownerId: owner, accountId, normalizedMerchant: 'CHASE CREDIT CRD' });
+    await seedTransaction({
+      ownerId: owner,
+      accountId,
+      normalizedMerchant: 'CHASE CREDIT CRD',
+      transactionType: 'credit_card_payment',
+      reviewStatus: 'confirmed',
+    });
+
+    const preview = await transactions.previewMerchantRule(owner, subject, category.id, null);
+
+    expect(preview?.willMove.map((row) => row.id)).toEqual([otherExpense]);
+    expect(preview?.conflicting).toEqual([]);
+  });
+});

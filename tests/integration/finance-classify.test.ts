@@ -180,6 +180,11 @@ async function setTypeSource(dedupeKey: string, typeSource: string): Promise<voi
   await sql`update "finance_transactions" set "type_source" = ${typeSource} where "dedupe_key" = ${dedupeKey}`;
 }
 
+async function setTransactionType(dedupeKey: string, transactionType: string): Promise<void> {
+  const { sql } = await harness();
+  await sql`update "finance_transactions" set "transaction_type" = ${transactionType} where "dedupe_key" = ${dedupeKey}`;
+}
+
 describe('merchant memory', () => {
   it('is empty for a merchant never confirmed before', async () => {
     const owner = await makeOwner('owner@burmy.test');
@@ -521,7 +526,7 @@ describe('no match stays default — never a guess', () => {
 });
 
 describe('automatic classification never overwrites a manual decision', () => {
-  it('skips a candidate whose type_source is already non-default, and leaves the new row unmatched too', async () => {
+  it('skips a leg the owner typed as something OTHER than a payment, and leaves the new row unmatched too', async () => {
     const owner = await makeOwner('owner@burmy.test');
     const checkingId = await makeAccountId(owner, 'checking', 'Checking');
     const cardId = await makeAccountId(owner, 'credit_card', 'Card');
@@ -536,9 +541,12 @@ describe('automatic classification never overwrites a manual decision', () => {
     ]);
     await imports.commitImport(owner, cardImport);
 
-    // Simulate what M7's (future) manual confirmation UI will do: the owner
-    // decided this is NOT a card payment after all, and locked it in.
+    // What the manual type picker does: the owner decided this is NOT a card
+    // payment after all (here: income), and that locks it in. Setting only
+    // `type_source` — as this test did before 2026-11-30 — left the row a
+    // card payment, which is now legitimately linkable (see the next test).
     await setTypeSource('protected-leg', 'manual_confirmation');
+    await setTransactionType('protected-leg', 'income');
 
     const checkingImport = await stageRows(owner, checkingId, [
       makeCandidateRow(1, {
@@ -554,11 +562,96 @@ describe('automatic classification never overwrites a manual decision', () => {
 
     const protectedLeg = await getTransactionByDedupeKey('protected-leg');
     expect(protectedLeg?.typeSource).toBe('manual_confirmation');
+    expect(protectedLeg?.transactionType).toBe('income');
     expect(protectedLeg?.counterpartTransactionId).toBeNull();
 
     const newLeg = await getTransactionByDedupeKey('would-have-matched');
     expect(newLeg?.typeSource).toBe('default');
     expect(newLeg?.transactionType).toBe('expense');
+  });
+
+  it('LINKS a leg the owner typed by hand as a card payment — recording the partner and nothing else', async () => {
+    const owner = await makeOwner('owner@burmy.test');
+    const checkingId = await makeAccountId(owner, 'checking', 'Checking');
+    const cardId = await makeAccountId(owner, 'credit_card', 'Card');
+
+    const checkingImport = await stageRows(owner, checkingId, [
+      makeCandidateRow(1, {
+        dedupeKey: 'hand-typed-leg',
+        description: 'Online Banking payment to CRD 9903 Confirmation# handtyped',
+        amountCents: 2500,
+        transactionDate: '2026-05-14',
+      }),
+    ]);
+    // The owner picked "Card payment" on the import screen before committing.
+    const [stagedRow] = await imports.getImportRows(owner, checkingImport);
+    await imports.updateRowDecision(owner, checkingImport, stagedRow!.id, { typeOverride: 'credit_card_payment' });
+    await imports.commitImport(owner, checkingImport);
+
+    const before = await getTransactionByDedupeKey('hand-typed-leg');
+    expect(before?.typeSource).toBe('manual_confirmation');
+    expect(before?.transactionType).toBe('credit_card_payment');
+    expect(before?.counterpartTransactionId).toBeNull();
+
+    const cardImport = await stageRows(owner, cardId, [
+      makeCandidateRow(1, {
+        dedupeKey: 'card-leg',
+        description: 'PAYMENT FROM CHK 2288 CONF#handtyped',
+        amountCents: -2500,
+        transactionDate: '2026-05-19',
+      }),
+    ]);
+    await imports.commitImport(owner, cardImport);
+
+    const cardLeg = await getTransactionByDedupeKey('card-leg');
+    const handTyped = await getTransactionByDedupeKey('hand-typed-leg');
+
+    expect(cardLeg?.transactionType).toBe('credit_card_payment');
+    expect(cardLeg?.typeSource).toBe('counterpart_match');
+    expect(cardLeg?.counterpartTransactionId).toBe(handTyped?.id);
+
+    // Linked both ways, and otherwise exactly as the owner left it.
+    expect(handTyped?.counterpartTransactionId).toBe(cardLeg?.id);
+    expect(handTyped?.typeSource).toBe('manual_confirmation');
+    expect(handTyped?.transactionType).toBe('credit_card_payment');
+    expect(handTyped?.reviewStatus).toBe(before?.reviewStatus);
+  });
+
+  it('does NOT link a hand-typed leg whose picked type disagrees with the match', async () => {
+    const owner = await makeOwner('owner@burmy.test');
+    const checkingId = await makeAccountId(owner, 'checking', 'Checking');
+    const cardId = await makeAccountId(owner, 'credit_card', 'Card');
+
+    const checkingImport = await stageRows(owner, checkingId, [
+      makeCandidateRow(1, {
+        dedupeKey: 'typed-transfer',
+        description: 'Online Banking payment to CRD 9903 Confirmation# mismatch',
+        amountCents: 2500,
+        transactionDate: '2026-05-14',
+      }),
+    ]);
+    const [stagedRow] = await imports.getImportRows(owner, checkingImport);
+    await imports.updateRowDecision(owner, checkingImport, stagedRow!.id, { typeOverride: 'transfer' });
+    await imports.commitImport(owner, checkingImport);
+
+    const cardImport = await stageRows(owner, cardId, [
+      makeCandidateRow(1, {
+        dedupeKey: 'card-leg-mismatch',
+        description: 'PAYMENT FROM CHK 2288 CONF#mismatch',
+        amountCents: -2500,
+        transactionDate: '2026-05-19',
+      }),
+    ]);
+    await imports.commitImport(owner, cardImport);
+
+    const typed = await getTransactionByDedupeKey('typed-transfer');
+    expect(typed?.transactionType).toBe('transfer');
+    expect(typed?.counterpartTransactionId).toBeNull();
+
+    // The card leg still classifies via the local BoA pattern, unlinked.
+    const cardLeg = await getTransactionByDedupeKey('card-leg-mismatch');
+    expect(cardLeg?.transactionType).toBe('credit_card_payment');
+    expect(cardLeg?.counterpartTransactionId).toBeNull();
   });
 });
 
@@ -700,5 +793,73 @@ describe('re-upload idempotency still holds with classification in the mix', () 
     const result = await imports.commitImport(owner, second);
 
     expect(result.importedCount).toBe(0);
+  });
+});
+
+describe('2026-11-30 — a card payment commits without a category; "Automatic" undoes a type pick', () => {
+  it('drops a suggested category from a row that commits as a card payment, and does not remember it', async () => {
+    const owner = await makeOwner('owner@burmy.test');
+    const cardId = await makeAccountId(owner, 'credit_card', 'Card');
+    const category = await categories.createCategory(owner, { name: 'Amazon', slug: 'amazon', kind: 'spending' });
+
+    // The BoA "payment received" pattern on a card account: classified as a
+    // card payment by the local fallback, while merchant memory had suggested
+    // a category for the same merchant key.
+    const cardImport = await stageRows(owner, cardId, [
+      makeCandidateRow(1, {
+        dedupeKey: 'payment-with-suggestion',
+        description: 'PAYMENT FROM CHK 2288 CONF#nocategory',
+        amountCents: -2500,
+        merchantKey: 'PAYMENTFROMCHK',
+        suggestedCategoryId: category.id,
+        categorizationSource: 'merchant_memory',
+      }),
+    ]);
+    await imports.commitImport(owner, cardImport);
+
+    const txn = await getTransactionByDedupeKey('payment-with-suggestion');
+    expect(txn?.transactionType).toBe('credit_card_payment');
+    expect(txn?.categoryId).toBeNull();
+    expect((await merchantMemory.getMerchantMemoryForKeys(owner, ['PAYMENTFROMCHK'])).size).toBe(0);
+  });
+
+  it('resetRowType takes back a pick and recomputes the preview against CURRENT history', async () => {
+    const owner = await makeOwner('owner@burmy.test');
+    const checkingId = await makeAccountId(owner, 'checking', 'Checking');
+    const cardId = await makeAccountId(owner, 'credit_card', 'Card');
+
+    const cardImport = await stageRows(owner, cardId, [
+      makeCandidateRow(1, {
+        dedupeKey: 'reset-card-leg',
+        description: 'PAYMENT FROM CHK 2288 CONF#resettest',
+        amountCents: -2500,
+        transactionDate: '2026-05-19',
+      }),
+    ]);
+    await imports.commitImport(owner, cardImport);
+
+    const checkingImport = await stageRows(owner, checkingId, [
+      makeCandidateRow(1, {
+        dedupeKey: 'reset-checking-leg',
+        description: 'Online Banking payment to CRD 9903 Confirmation# resettest',
+        amountCents: 2500,
+        transactionDate: '2026-05-14',
+      }),
+    ]);
+    const [row] = await imports.getImportRows(owner, checkingImport);
+    await imports.updateRowDecision(owner, checkingImport, row!.id, { typeOverride: 'expense' });
+
+    const preview = await imports.resetRowType(owner, checkingImport, row!.id);
+    expect(preview).toBe('credit_card_payment');
+
+    const [after] = await imports.getImportRows(owner, checkingImport);
+    expect(after?.typeOverridden).toBe(false);
+    expect(after?.suggestedType).toBe('credit_card_payment');
+
+    // And the reset row links for real at commit, as if never touched.
+    await imports.commitImport(owner, checkingImport);
+    const checkingTxn = await getTransactionByDedupeKey('reset-checking-leg');
+    expect(checkingTxn?.typeSource).toBe('counterpart_match');
+    expect(checkingTxn?.counterpartTransactionId).not.toBeNull();
   });
 });

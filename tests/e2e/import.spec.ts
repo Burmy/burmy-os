@@ -137,11 +137,14 @@ test.describe('import', () => {
     await expect(page).toHaveURL(/\/finance\/import\/[0-9a-f-]+$/);
     await expect(page.getByRole('heading', { name: 'Review import' })).toBeVisible();
 
-    // Merchant memory has nothing for LARSEN'S yet, so exactly one row needs
-    // attention — the whole point of the tabs: only the exception demands a
-    // look.
-    await expect(page.getByRole('button', { name: 'Needs attention, 1' })).toBeVisible();
-    await page.getByRole('button', { name: 'Needs attention, 1' }).click();
+    // Merchant memory is empty, so every OUTFLOW needs a category: 10 of the
+    // fixture's 12 rows. The two payroll deposits are income, which needs no
+    // category, so they are Ready. `exact` because a chip's accessible name
+    // is matched by substring otherwise — this used to assert 'Needs
+    // attention, 1', which passed only because it is a prefix of '…, 12'.
+    await expect(page.getByRole('button', { name: 'Needs category, 10', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Ready, 2', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Needs category, 10', exact: true }).click();
     await expect(page.getByText("LARSEN'S #0366", { exact: false })).toBeVisible();
 
     const larsensRow = page.getByRole('row', { name: /LARSEN'S/ });
@@ -212,15 +215,14 @@ test.describe('import', () => {
     await openSheetAndSelectFile(page, DEPOSIT_FIXTURE);
     await expect(page).toHaveURL(/\/finance\/import\/[0-9a-f-]+$/);
 
-    // Only LARSEN'S has memory — the other 11 merchants in a real statement
-    // are all different, so they legitimately still need attention. LARSEN'S
-    // itself is "Ready" — pre-filled, the owner never touches its category
-    // select — which is exactly the point: memory narrows the exception list
-    // by one row at a time as it learns, not all-or-nothing.
-    await expect(page.getByRole('button', { name: 'Ready, 1' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Needs attention, 11' })).toBeVisible();
+    // Only LARSEN'S has memory, so it joins the two payroll deposits (income,
+    // no category needed) under Ready; the other nine outflows still need a
+    // category. Memory narrows the exception list one merchant at a time as
+    // it learns, not all-or-nothing.
+    await expect(page.getByRole('button', { name: 'Ready, 3', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Needs category, 9', exact: true })).toBeVisible();
 
-    await page.getByRole('button', { name: 'Ready, 1' }).click();
+    await page.getByRole('button', { name: 'Ready, 3', exact: true }).click();
     const larsensRow = page.getByRole('row', { name: /LARSEN'S/ });
     await expect(larsensRow.getByLabel(/^Category for/)).toHaveText('Dining');
     await expect(larsensRow.getByText('Ready — auto-categorized')).toBeVisible();

@@ -9,13 +9,6 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { FilterChip } from '@/components/ui/filter-chip';
 import { Input } from '@/components/ui/input';
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import {
   Table,
   TableBody,
   TableCell,
@@ -24,6 +17,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { toast } from '@/components/ui/toast';
+import { CategoryPicker, TransactionAmount, TypePicker } from '@/components/finance/transaction-fields';
 import type { FinanceCategory } from '@/server/db/finance/categories';
 import type {
   CommitResult,
@@ -31,20 +25,24 @@ import type {
   ImportStatus,
   PriorFileUpload,
 } from '@/server/db/finance/imports';
-import { MANUAL_TRANSACTION_TYPES, TRANSACTION_TYPE_LABELS } from '@/server/finance/classify/manual';
-import { cents, format } from '@/server/finance/money';
+import type { ManualTransactionType } from '@/server/finance/classify/manual';
 import {
   commitImportAction,
   discardImportAction,
+  resetRowTypeAction,
   updateRowCategoryAction,
   updateRowDecisionAction,
   updateRowMerchantAction,
   updateRowNoteAction,
   updateRowTypeAction,
 } from './actions';
-import { BUCKET_LABELS, BUCKET_TONE, type RowBucket, rowBucket, rowReason } from './row-status';
+import { BUCKET_LABELS, BUCKET_TONE, type RowBucket, effectiveType, rowBucket, rowReason } from './row-status';
 
-/** The Type select's "no override" state — never sent to the server; picking a real type is. */
+/**
+ * The Type picker's "no override" value. Picking it takes back a hand-picked
+ * type (`resetRowTypeAction`) — it used to be accepted by the picker and then
+ * silently ignored, so a type picked once could not be undone.
+ */
 const AUTO_TYPE = '__auto__';
 
 /**
@@ -183,15 +181,34 @@ export function ImportReviewTable({
   }
 
   function setType(rowId: string, value: string): void {
-    if (value === AUTO_TYPE) return; // display-only sentinel — never sent, see AUTO_TYPE's own comment.
-    const type = value as (typeof MANUAL_TRANSACTION_TYPES)[number];
     const previous = rows.find((row) => row.id === rowId);
-    patchRow(rowId, { suggestedType: type as 'transfer' | 'credit_card_payment' | null, typeOverridden: true });
+    const restore = (): void => {
+      if (previous) patchRow(rowId, { suggestedType: previous.suggestedType, typeOverridden: previous.typeOverridden });
+    };
+
+    if (value === AUTO_TYPE) {
+      if (!previous?.typeOverridden) return; // already automatic
+      patchRow(rowId, { suggestedType: null, typeOverridden: false });
+      startTransition(async () => {
+        const outcome = await resetRowTypeAction(importId, rowId);
+        if (!outcome.ok) {
+          toast.error(outcome.error);
+          restore();
+          return;
+        }
+        // The recomputed preview — this screen keeps its rows locally.
+        patchRow(rowId, { suggestedType: outcome.suggestedType });
+      });
+      return;
+    }
+
+    const type = value as ManualTransactionType;
+    patchRow(rowId, { suggestedType: type, typeOverridden: true });
     startTransition(async () => {
       const outcome = await updateRowTypeAction(importId, rowId, type);
       if (!outcome.ok) {
         toast.error(outcome.error);
-        if (previous) patchRow(rowId, { suggestedType: previous.suggestedType, typeOverridden: previous.typeOverridden });
+        restore();
       }
     });
   }
@@ -245,7 +262,7 @@ export function ImportReviewTable({
   }
 
   const bucketed = rows.map((row) => ({ row, bucket: rowBucket(row) }));
-  const counts: Record<RowBucket, number> = { ready: 0, attention: 0, duplicate: 0, excluded: 0 };
+  const counts: Record<RowBucket, number> = { ready: 0, attention: 0, notCounted: 0, duplicate: 0, skipped: 0 };
   for (const { bucket } of bucketed) counts[bucket] += 1;
 
   const visible = filter === 'all' ? bucketed : bucketed.filter((entry) => entry.bucket === filter);
@@ -292,10 +309,11 @@ export function ImportReviewTable({
           {visible.map(({ row, bucket }) => {
             const failed = row.parseError !== null;
             const rowName = row.normalizedMerchant ?? row.description ?? `row ${row.rowNumber}`;
-            // Pre-fills with item 2/2a's preview when present, editable either
-            // way — picking any value here (even re-confirming the same one)
-            // sets typeOverridden via setType().
-            const typeValue = row.suggestedType ?? AUTO_TYPE;
+            // "Automatic" until the owner picks a type; the status badge says
+            // what Automatic currently resolves to (e.g. "Not counted — card
+            // payment"). A pick is an override, and picking Automatic undoes it.
+            const typeValue = row.typeOverridden && row.suggestedType !== null ? row.suggestedType : AUTO_TYPE;
+            const type = effectiveType(row);
 
             return (
               <TableRow key={row.id}>
@@ -330,45 +348,35 @@ export function ImportReviewTable({
                     </div>
                   )}
                 </TableCell>
-                <TableCell className="tabular text-right whitespace-nowrap">
-                  {row.amountCents === null ? '—' : format(cents(row.amountCents), { signed: true })}
+                <TableCell>
+                  {row.amountCents === null ? (
+                    <span className="block text-right">—</span>
+                  ) : (
+                    <TransactionAmount amountCents={row.amountCents} />
+                  )}
                 </TableCell>
                 <TableCell>
                   <StatusBadge tone={BUCKET_TONE[bucket]}>{rowReason(row, bucket)}</StatusBadge>
                 </TableCell>
                 <TableCell>
-                  <Select
-                    value={row.categoryId ?? 'none'}
+                  <CategoryPicker
+                    value={row.categoryId}
+                    transactionType={type ?? 'expense'}
+                    categories={categories}
+                    onChange={(categoryId) => setCategory(row.id, categoryId)}
+                    ariaLabel={`Category for ${rowName}`}
+                    needsCategory={bucket === 'attention'}
                     disabled={failed}
-                    onValueChange={(value) => setCategory(row.id, value === 'none' ? null : value)}
-                  >
-                    <SelectTrigger aria-label={`Category for ${rowName}`} className="h-8 w-40">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">Uncategorized</SelectItem>
-                      {categories.map((category) => (
-                        <SelectItem key={category.id} value={category.id}>
-                          {category.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  />
                 </TableCell>
                 <TableCell>
-                  <Select value={typeValue} disabled={failed} onValueChange={(value) => setType(row.id, value)}>
-                    <SelectTrigger aria-label={`Type for ${rowName}`} className="h-8 w-44">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={AUTO_TYPE}>Automatic</SelectItem>
-                      {MANUAL_TRANSACTION_TYPES.map((type) => (
-                        <SelectItem key={type} value={type}>
-                          {TRANSACTION_TYPE_LABELS[type]}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <TypePicker
+                    value={typeValue}
+                    onChange={(value) => setType(row.id, value)}
+                    ariaLabel={`Type for ${rowName}`}
+                    automaticValue={AUTO_TYPE}
+                    disabled={failed}
+                  />
                 </TableCell>
                 <TableCell className="min-w-40">
                   <Input

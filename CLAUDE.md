@@ -129,6 +129,13 @@ These are verified, not folklore. Do not "fix" them back.
   `assertRunningBalances` make a dropped row, an inverted sign or a mis-split amount a loud failure
   instead of a quietly wrong total, on every real import. It is the strongest correctness signal in the
   project; do not downgrade it to a warning.
+- **BoA writes Zelle memo quotes unescaped** — `"Zelle payment from X for "concert"; Conf# …"` —
+  which Papa rejects as `unterminated quoted field` at a line that looks fine.
+  `repairUnescapedQuotes()` (`parse/csv.ts`) doubles any quote inside a quoted field that is not
+  followed by a comma, line break or end of file, before Papa sees the text. A valid file passes
+  through byte-for-byte unchanged (asserted against every fixture). Do not "fix" this by relaxing
+  Papa's quote handling: a lenient parser can silently shift a column, while this repair can only
+  fail loudly (column count, then the deposit checksum). See `docs/FINANCE.md`.
 - **Never let Papa Parse use `header: true` on row one for a BoA deposit export.** Row one is
   `Description,,Summary Amt.` — the summary block, not the transactions. Every subsequent row would be
   keyed by the wrong names and parse as garbage that still looks structurally valid. The header is

@@ -9,13 +9,6 @@ import { FilterChip } from '@/components/ui/filter-chip';
 import { FilterSelect } from '@/components/ui/filter-select';
 import { Input } from '@/components/ui/input';
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import {
   Table,
   TableBody,
   TableCell,
@@ -26,8 +19,7 @@ import {
 import { toast } from '@/components/ui/toast';
 import { EmptyState } from '@/components/finance/empty-state';
 import { InlineEditText } from '@/components/finance/inline-edit-text';
-import { Money } from '@/components/finance/money';
-import { StatusBadge, type StatusTone } from '@/components/ui/status-badge';
+import { CategoryPicker, TransactionAmount, TypePicker } from '@/components/finance/transaction-fields';
 import { formatHumanDate } from '@/lib/format-date';
 import { useNavigate } from '@/lib/use-navigate';
 import type { FinanceCategory } from '@/server/db/finance/categories';
@@ -38,8 +30,13 @@ import type {
   LedgerTransaction,
   MerchantRulePreview,
 } from '@/server/db/finance/transactions';
-import { MANUAL_TRANSACTION_TYPES, TRANSACTION_TYPE_LABELS, type ManualTransactionType } from '@/server/finance/classify/manual';
-import { LEDGER_TRANSACTION_TYPES } from './filters';
+import {
+  MANUAL_TRANSACTION_TYPES,
+  TRANSACTION_TYPE_LABELS,
+  type ManualTransactionType,
+  needsCategory,
+  takesCategory,
+} from '@/server/finance/classify/manual';
 import { MerchantRuleDialog } from './merchant-rule-dialog';
 import {
   previewMerchantRuleAction,
@@ -49,23 +46,19 @@ import {
   updateTransactionTypeAction,
 } from './actions';
 
-const STATUS_LABELS: Record<string, string> = {
-  all: 'All',
-  needs_review: 'Needs review',
-  auto: 'Auto-classified',
-  confirmed: 'Confirmed',
-};
+/**
+ * Two chips, not four. "Auto-classified" vs "Confirmed" records WHO filed a
+ * row, which never changes what to do about it — the only status worth a
+ * filter is the one that needs the owner (owner decision, 2026-11-30). The
+ * `auto`/`confirmed` values still exist in the data and still parse from a
+ * hand-edited URL; they are just not offered.
+ */
+const STATUS_CHIPS = [
+  ['all', 'All'],
+  ['needs_review', 'Needs category'],
+] as const;
 
-/** Chip order, widest-scope first — matches the `StatusFacetCounts` keys exactly. */
-const STATUS_CHIP_ORDER = ['all', 'needs_review', 'auto', 'confirmed'] as const;
-
-const STATUS_TONE: Record<string, StatusTone> = {
-  needs_review: 'attention',
-  auto: 'neutral',
-  confirmed: 'positive',
-};
-
-/** A category picker that includes ARCHIVED categories, labeled distinctly — unlike Review's, which only ever shows live ones. A historical ledger has to remain understandable even when a transaction's category was archived years later. */
+/** Archived categories stay listed here — unlike Review's picker — so a historical row still reads. */
 function categoryLabel(category: FinanceCategory): string {
   return category.archivedAt ? `${category.name} (archived)` : category.name;
 }
@@ -136,7 +129,8 @@ export function TransactionsTable({
     setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, categoryId } : r)));
 
     startTransition(async () => {
-      const result = await updateTransactionCategoryAction(row.id, categoryId, false);
+      // Always remembered — a hand-picked category teaches future imports.
+      const result = await updateTransactionCategoryAction(row.id, categoryId, true);
 
       // Offered only on a real assignment, never on un-categorizing: "clear
       // this category everywhere" is a destructive bulk action nobody asked
@@ -162,17 +156,21 @@ export function TransactionsTable({
   }
 
   function changeType(row: LedgerTransaction, transactionType: ManualTransactionType): void {
-    const previous = row.transactionType;
-    setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, transactionType } : r)));
+    const previous = { transactionType: row.transactionType, categoryId: row.categoryId };
+    // Mirrors the server: becoming a card payment or transfer drops the category.
+    const categoryId = takesCategory(transactionType) ? row.categoryId : null;
+    setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, transactionType, categoryId } : r)));
 
     startTransition(async () => {
       const result = await updateTransactionTypeAction(row.id, transactionType);
       if (!result.ok) {
         toast.error(result.error);
-        setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, transactionType: previous } : r)));
+        setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, ...previous } : r)));
         return;
       }
-      toast.success('Updated');
+      toast.success(
+        row.counterpartAccountName ? 'Updated — the linked transaction was unlinked and reset too' : 'Updated',
+      );
       router.refresh();
     });
   }
@@ -266,7 +264,7 @@ export function TransactionsTable({
           onChange={(value) => setFilter('type', value === 'all' ? undefined : value)}
           options={[
             ['all', 'All types'],
-            ...LEDGER_TRANSACTION_TYPES.map((t) => [t, TRANSACTION_TYPE_LABELS[t] ?? t] as [string, string]),
+            ...MANUAL_TRANSACTION_TYPES.map((t) => [t, TRANSACTION_TYPE_LABELS[t] ?? t] as [string, string]),
           ]}
         />
         <FilterField label="Search">
@@ -288,20 +286,14 @@ export function TransactionsTable({
         </FilterField>
       </FilterBar>
 
-      {/* Status is CHIPS, not a dropdown: four short-labelled options with a
-          count worth seeing without opening anything — the same rule Games'
-          library already follows for status/platform. Type stays a dropdown
-          beside it (seven options, labels as long as "Credit Card Payment",
-          which would make an unreadably wide chip row).
-
-          The counts are faceted — computed with every other filter applied
-          but NOT the status filter, so selecting one status doesn't zero out
-          the others. See `statusFacetCounts` in the DAL for why that matters. */}
+      {/* The counts are faceted — computed with every other filter applied
+          but NOT the status filter, so selecting one doesn't zero out the
+          other. See `statusFacetCounts` in the DAL. */}
       <div className="flex flex-wrap gap-2">
-        {STATUS_CHIP_ORDER.map((value) => (
+        {STATUS_CHIPS.map(([value, label]) => (
           <FilterChip
             key={value}
-            label={STATUS_LABELS[value]!}
+            label={label}
             count={summary.statusCounts[value]}
             active={(filters.reviewStatus ?? 'all') === value}
             onClick={() => setFilter('status', value === 'all' ? undefined : value)}
@@ -322,7 +314,6 @@ export function TransactionsTable({
                 <TableHead className="text-right">Amount</TableHead>
                 <TableHead>Category</TableHead>
                 <TableHead>Type</TableHead>
-                <TableHead>Status</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -353,52 +344,33 @@ export function TransactionsTable({
                       />
                     </TableCell>
                     <TableCell>
-                      <Money valueCents={row.amountCents} />
+                      <TransactionAmount amountCents={row.amountCents} />
                     </TableCell>
                     <TableCell>
-                      <Select
-                        value={row.categoryId ?? 'none'}
-                        onValueChange={(value) => changeCategory(row, value === 'none' ? null : value)}
-                      >
-                        <SelectTrigger aria-label={`Category for ${rowName}`} className="h-8 w-40">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="none">Uncategorized</SelectItem>
-                          {categories.map((category) => (
-                            <SelectItem key={category.id} value={category.id}>
-                              {categoryLabel(category)}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      <CategoryPicker
+                        value={row.categoryId}
+                        transactionType={row.transactionType}
+                        categories={categories}
+                        onChange={(categoryId) => changeCategory(row, categoryId)}
+                        ariaLabel={`Category for ${rowName}`}
+                        // From the row's CURRENT state, not the server's last
+                        // status: picking a category clears the warning at once.
+                        needsCategory={needsCategory(row.categoryId, row.transactionType)}
+                      />
                     </TableCell>
                     <TableCell>
-                      <Select
-                        value={row.transactionType}
-                        onValueChange={(value) => changeType(row, value as ManualTransactionType)}
-                      >
-                        <SelectTrigger aria-label={`Type for ${rowName}`} className="h-8 w-44">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {MANUAL_TRANSACTION_TYPES.includes(row.transactionType as ManualTransactionType) ? null : (
-                            <SelectItem value={row.transactionType} disabled>
-                              {TRANSACTION_TYPE_LABELS[row.transactionType] ?? row.transactionType}
-                            </SelectItem>
-                          )}
-                          {MANUAL_TRANSACTION_TYPES.map((type) => (
-                            <SelectItem key={type} value={type}>
-                              {TRANSACTION_TYPE_LABELS[type]}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </TableCell>
-                    <TableCell>
-                      <StatusBadge tone={STATUS_TONE[row.reviewStatus] ?? 'muted'}>
-                        {STATUS_LABELS[row.reviewStatus] ?? row.reviewStatus}
-                      </StatusBadge>
+                      <div className="space-y-1">
+                        <TypePicker
+                          value={row.transactionType}
+                          onChange={(value) => changeType(row, value as ManualTransactionType)}
+                          ariaLabel={`Type for ${rowName}`}
+                        />
+                        {row.counterpartAccountName ? (
+                          <p className="text-muted-foreground max-w-36 text-xs">
+                            Linked to {row.counterpartAccountName} — changing the type unlinks both.
+                          </p>
+                        ) : null}
+                      </div>
                     </TableCell>
                   </TableRow>
                 );

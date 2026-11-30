@@ -1451,6 +1451,24 @@ pointer-down, Escape capture, z-index against toasts) and a scripted-edit helper
 
 ---
 
+## Finance simplification (2026-11-30)
+
+An audit of the Finance screens, then an owner-approved cleanup. Full record: `docs/FINANCE.md`,
+"Finance simplification (2026-11-30)". In short:
+
+- **Statement import:** BoA Zelle memos with unescaped quotes are repaired before parsing
+  (`repairUnescapedQuotes`). Previously the whole statement refused to import.
+- **Screens:** the status column is gone (only "Needs a category" is flagged); money in shows green
+  `+$`; transfers and card payments show "—" for category; Review is a worklist of rows needing a
+  category; one shared set of fields in `components/finance/transaction-fields.tsx`; the type picker
+  offers six types (`fee` dropped); "Credit Card Payment" became "Card payment".
+- **One learning rule:** a hand-picked category always teaches future imports.
+- **Bugs fixed:** a category-less Investment raised Monthly's red banner; an import-screen type pick
+  could not be undone and blocked payment linking (25 of 67 real card-payment rows are unpaired
+  because of it; not relinked retroactively, no total affected); the import screen grouped income
+  and card payments inconsistently with what commit does.
+- No migration. No production data was changed.
+
 ## ▶ RESUME HERE
 
 **State as of 2026-10-18:** `feat/games-simplify` carries the Games simplification above, pushed and

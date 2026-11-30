@@ -369,7 +369,7 @@ export default async function MonthlyPage({
           {grid.unreconciled.count === 1 ? 'has' : 'have'} no category and{' '}
           {grid.unreconciled.count === 1 ? "doesn't" : "don't"} appear in any column below —{' '}
           <Link
-            href="/finance/review?status=all&category=uncategorized"
+            href={`/finance/transactions?year=${year}&category=uncategorized`}
             className="font-medium underline underline-offset-2"
           >
             Review now

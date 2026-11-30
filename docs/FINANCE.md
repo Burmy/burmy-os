@@ -415,6 +415,35 @@ both verbatim and merchant normalization handles both. Where the format supplies
 `Address` column the location is removed exactly; otherwise the conservative
 one-token rule applies.
 
+### Unescaped quotes in Zelle memos — repaired automatically
+
+The deposit export writes a Zelle memo's quotation marks straight into an already-quoted field:
+
+```
+09/14/2026,"Zelle payment from A B for "concert"; Conf# q7w2e9r4t","211.00","2,480.50"
+```
+
+Valid CSV needs `""concert""`. Every month whose statement had a quoted memo refused to import
+with `unterminated quoted field`, pointing at a line that looked fine, until the owner hand-edited
+the file. Found 2026-11-30.
+
+`repairUnescapedQuotes()` (`parse/csv.ts`) runs before Papa Parse. Inside a quoted field a `"` can
+only legitimately be half of an escaped `""` pair, or the closing quote, and a closing quote is
+always followed by a comma, a line break or the end of the file. A `"` followed by anything else
+cannot close the field, so it is doubled. A well-formed file passes through **byte-for-byte
+unchanged**: `tests/unit/csv-quote-repair.test.ts` asserts it against every committed fixture.
+
+Safe to do silently because a wrong guess cannot produce a quietly wrong import. It could only move
+where a field ends, which changes the column count (`zipRow` refuses a ragged row) or moves digits
+between fields (the summary checksum and every running balance re-check to the cent). The repaired
+description keeps its quotes, `for "concert"`, which is what a correct parse of a correct file
+would yield. So `dedupe_key` matches any row the owner previously imported from a hand-fixed copy.
+
+The one shape it cannot untangle: a memo quote immediately followed by the field's own closing
+quote (`for "hi""`), which is genuinely ambiguous with an escaped pair. BoA always follows a Zelle
+memo with `; Conf#`, so it has not occurred. If it ever does, the row fails the column count, as
+it would without the repair.
+
 ### Confirmation numbers link both legs of a card payment
 
 The single most valuable discovery in the real data. The checking leg carries
@@ -709,6 +738,11 @@ matches the window specified for M6 during planning.
 
 ### Never overwrites a manual decision, by construction
 
+> **Narrowed 2026-11-30:** a leg the owner typed BY HAND as a transfer or card payment can now be
+> LINKED to its partner. Only `counterpart_transaction_id` is written; its type, `type_source` and
+> review status are untouched, and it links only to a match of the type the owner picked. Its type
+> is still never overwritten. See "Finance simplification (2026-11-30)".
+
 Every write this milestone makes — the type/counterpart UPDATE above, and (by
 simply never running for rows outside `type_source = 'default'`) any future
 manual confirmation M7 adds — is gated on `type_source = 'default'`. M7's
@@ -751,6 +785,12 @@ pipeline, and it adds no automatic classification of its own — every
 correction here is the owner acting, never the system guessing.
 
 ### No confirmed-but-uncategorized spending — the rule that shapes everything else
+
+> **Amended twice since; see "Finance simplification (2026-11-30)".** Income was later exempted
+> (it needs no category to be counted), and on 2026-11-30 `investment` LOST the exemption below: the
+> grid counts investments, so one without a category was money in a total with no column to show it.
+> The rule today: resolved without a category = transfer, card payment, income. Everything else needs
+> one.
 
 M6 let a transaction reach `needs_review` for exactly one reason (no category)
 and `confirmed` in a few ways, none of them requiring a category explicitly —
@@ -813,6 +853,9 @@ never a one-way stale reference.
 
 ### Merchant memory from a review-queue correction — opt-in, not automatic
 
+> **Superseded 2026-11-30: a category picked by hand now ALWAYS teaches future imports, on every
+> page.** See "Finance simplification (2026-11-30)" for why the opt-in below was reversed.
+
 M6's import-time rule (any committed category unconditionally updates memory)
 is deliberately **not** reused here. A review-queue correction is plausibly a
 one-off exception ("this one Amazon order was a gift, not Shopping") rather
@@ -834,6 +877,8 @@ involved, and a per-row remember decision inside a bulk action would defeat
 the "stays simple" bar it was built to.
 
 ### The manual type picker shows 7 of the 8 real values
+
+> **Now 6 of 8 (2026-11-30): `fee` was dropped too.** See "Finance simplification (2026-11-30)".
 
 `MANUAL_TRANSACTION_TYPES` (`classify/manual.ts`) excludes `adjustment` on
 purpose — it reads as an internal bookkeeping concept (a balance correction)
@@ -1221,3 +1266,78 @@ right. Nothing rendered `FinanceDashboard` at all, so neither the frozen month v
 Overview was ever on a screen — real or simulated — before the owner saw it in production.
 `tests/unit/finance-dashboard-view.test.tsx` now renders the component in each of those states; both
 regression cases fail against the code as shipped.
+
+---
+
+## Finance simplification (2026-11-30)
+
+An owner-requested cleanup after an audit of the Finance screens: "clean everything and keep it
+simple". Nothing about how a number is computed changed. `gridBaseConditions()`, the type table at
+the top of this document and every total are exactly as they were. What changed is what the screens
+show, which corrections are allowed, and three bugs.
+
+### What each field means now
+
+- **Type** decides whether a row counts. Six can be picked: Expense, Income, Refund, Card payment,
+  Transfer, Investment. `fee` was dropped from the picker: it is counted exactly like `expense`, no
+  row carried it, and it made every type menu a row longer. "Credit Card Payment" is now
+  "Card payment", which also fits the picker; it used to truncate to "Credit Card Paymer".
+- **Category** applies only to types that are counted. Transfers and card payments take none
+  (`takesCategory`): the pickers show "—", changing a row TO one of them clears its category, every
+  category write refuses them (`CategoryNotApplicableError`), the "apply to this merchant" preview
+  and bulk assignment skip them, and an import commits them without the category merchant memory
+  suggested. On income the picker's empty choice reads "None", a finished state, not "Uncategorized".
+- **Status** is no longer shown. `review_status` still records Confirmed vs Auto-classified, and the
+  export still carries it. On screen, a row is either fine or flagged **Needs a category** (an amber
+  picker), computed from `needsCategory`, the UI form of `reviewStatusForCorrection`. Transactions
+  offers two chips, All and Needs category, instead of four.
+- **Amounts** on a single transaction read like a statement (`TransactionAmount`): money in is green
+  with a `+`, money out is plain. Storage is unchanged (positive = outflow). A $55 Zelle deposit used
+  to render as "-$55.00". Pre-summed totals keep their own formatting; see the `formatInflow`
+  gotcha in CLAUDE.md.
+
+The amount, category and type fields live once, in `src/components/finance/transaction-fields.tsx`.
+Transactions, Review, the Monthly drill-down and the import review screen each used to build them
+from raw `Select`s, and the four copies had drifted.
+
+### Review is a worklist
+
+`/finance/review` lists the transactions that need a category, the rows every Monthly number leaves
+out, and nothing else. It used to browse Auto-classified and Confirmed rows too, with its own filters
+and chips: a second Transactions ledger with slightly different controls. Its duplicated single-row
+Server Actions were deleted. It uses `transactions/actions.ts`, and keeps only bulk assignment of
+its own.
+
+### One learning rule
+
+A category picked by hand **always** teaches future imports (`finance_merchant_memory`), on every
+page. Before, the rule differed by screen: Review had an opt-in per-row checkbox, the drill-down never
+remembered, and Transactions remembered only if the "apply to this merchant's other transactions"
+dialog appeared AND the owner pressed Move. That dialog told the owner future imports would follow
+"either way", which was false whenever they pressed "Not now", and it never appeared at all for a
+merchant with no other rows. The one-off-exception concern recorded in M7 is real but cheap: the next
+correction re-teaches it, exactly as an import-time override always has.
+
+### Three bugs
+
+1. **A category-less Investment was "confirmed" and raised the red banner on Monthly.**
+   `reviewStatusForCorrection` exempted it as exclusionary, but the grid counts investments in Total
+   Expenditure, so it was money in a total that no column showed. Investment now needs a category,
+   like an expense. No production row was affected; there are no investments yet.
+2. **A type picked on the import screen could not be undone, and opted the row out of linking.**
+   "Automatic" was offered and ignored. Any pick, even re-picking the type the app had already
+   suggested, set `type_source = 'manual_confirmation'`, which the counterpart query excluded for good.
+   In real data, 25 of 67 card-payment rows were unpaired for exactly this reason. Totals were still
+   right, since both legs were excluded either way. Now "Automatic" resets the row
+   (`resetRowType`, with the preview recomputed against current history), and a hand-typed transfer
+   or card payment can still be linked. `linkableCounterpartCondition()` admits it, and
+   `findQualifyingCounterpart`'s `lockedType` links it only to a match of the same type. Linking
+   writes only `counterpart_transaction_id` on such a leg. **The 25 existing pairs were not
+   retroactively linked:** their second legs were committed before this existed, and linking them
+   changes no number.
+3. **The import screen disagreed with the commit.** An inflow with no category was listed under
+   "Needs attention" and then committed as resolved. A card payment, which IS imported, shared an
+   "Excluded" group with rows the owner had unticked, which are not. The screen now asks the commit's
+   own questions (`effectiveType`, `takesCategory`, `needsCategory`) and groups rows by what pressing
+   Import will do: **Ready**, **Needs category**, **Not counted** (card payments and transfers),
+   **Duplicate**, **Not importing**.

@@ -20,6 +20,7 @@ import {
   getImportForOwner,
   getImportRows,
   previewCounterpartType,
+  resetRowType,
   updateRowDecision,
   MAX_UPLOAD_BYTES,
 } from '@/server/db/finance/imports';
@@ -358,11 +359,10 @@ export async function updateRowNoteAction(
 }
 
 /**
- * The owner's own pre-commit type pick — same 7-value list
- * (`MANUAL_TRANSACTION_TYPES`) the post-commit Review queue already
- * validates against, including `transfer`/`credit_card_payment`: an explicit
- * review confirmation is one of CLAUDE.md invariant 5's permitted paths, and
- * `/finance/review` already allows exactly this after commit.
+ * The owner's own pre-commit type pick — the same list
+ * (`MANUAL_TRANSACTION_TYPES`) every post-commit type picker validates
+ * against, including `transfer`/`credit_card_payment`: an explicit review
+ * confirmation is one of CLAUDE.md invariant 5's permitted paths.
  */
 export async function updateRowTypeAction(
   importId: string,
@@ -381,6 +381,25 @@ export async function updateRowTypeAction(
 
   revalidatePath(`/finance/import/${importId}`);
   return ok();
+}
+
+/** Back to "Automatic" — see `resetRowType`. Returns the recomputed preview for the row's local state. */
+export async function resetRowTypeAction(
+  importId: string,
+  rowId: string,
+): Promise<
+  | { readonly ok: true; readonly suggestedType: 'transfer' | 'credit_card_payment' | null }
+  | { readonly ok: false; readonly error: string }
+> {
+  const owner = await requireOwner();
+
+  try {
+    const suggestedType = await resetRowType(owner.userId, importIdSchema.parse(importId), rowIdSchema.parse(rowId));
+    revalidatePath(`/finance/import/${importId}`);
+    return { ok: true, suggestedType };
+  } catch (error) {
+    return { ok: false, error: describeError(error) };
+  }
 }
 
 export async function commitImportAction(importId: string): Promise<CommitActionResult> {

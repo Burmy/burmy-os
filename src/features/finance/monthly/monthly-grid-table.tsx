@@ -42,7 +42,8 @@ import { formatHumanDate } from '@/lib/format-date';
 import { cn } from '@/lib/utils';
 import type { FinanceCategory } from '@/server/db/finance/categories';
 import type { DrillDownTransaction } from '@/server/db/finance/grid';
-import { MANUAL_TRANSACTION_TYPES, TRANSACTION_TYPE_LABELS, type ManualTransactionType } from '@/server/finance/classify/manual';
+import { CategoryPicker, TypePicker } from '@/components/finance/transaction-fields';
+import { type ManualTransactionType, needsCategory, takesCategory } from '@/server/finance/classify/manual';
 import { MONTH_ABBREVIATIONS, type GridColumn, type GridRowTotals, type MonthlyGrid } from '@/server/finance/grid';
 import { cents, format } from '@/server/finance/money';
 import {
@@ -129,7 +130,8 @@ export function MonthlyGridTable({
     patchTransaction(row.id, { categoryId, categoryName: category?.name ?? null });
 
     startEditTransition(async () => {
-      const outcome = await updateTransactionCategoryAction(row.id, categoryId, false);
+      // Always remembered — a hand-picked category teaches future imports.
+      const outcome = await updateTransactionCategoryAction(row.id, categoryId, true);
       if (!outcome.ok) {
         toast.error(outcome.error);
         patchTransaction(row.id, previous);
@@ -140,14 +142,18 @@ export function MonthlyGridTable({
   }
 
   function changeType(row: DrillDownTransaction, transactionType: ManualTransactionType): void {
-    const previous = row.transactionType;
-    patchTransaction(row.id, { transactionType });
+    const previous = { transactionType: row.transactionType, categoryId: row.categoryId, categoryName: row.categoryName };
+    // Mirrors the server: becoming a card payment or transfer drops the category.
+    patchTransaction(
+      row.id,
+      takesCategory(transactionType) ? { transactionType } : { transactionType, categoryId: null, categoryName: null },
+    );
 
     startEditTransition(async () => {
       const outcome = await updateTransactionTypeAction(row.id, transactionType);
       if (!outcome.ok) {
         toast.error(outcome.error);
-        patchTransaction(row.id, { transactionType: previous });
+        patchTransaction(row.id, previous);
         return;
       }
       router.refresh();
@@ -460,39 +466,21 @@ export function MonthlyGridTable({
                               />
                             </TableCell>
                             <TableCell>
-                              <Select
-                                value={transaction.categoryId ?? 'none'}
-                                onValueChange={(value) => changeCategory(transaction, value === 'none' ? null : value)}
-                              >
-                                <SelectTrigger aria-label={`Category for ${rowName}`} className="h-8 w-36">
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="none">Uncategorized</SelectItem>
-                                  {categories.map((category) => (
-                                    <SelectItem key={category.id} value={category.id}>
-                                      {category.name}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
+                              <CategoryPicker
+                                value={transaction.categoryId}
+                                transactionType={transaction.transactionType}
+                                categories={categories}
+                                onChange={(categoryId) => changeCategory(transaction, categoryId)}
+                                ariaLabel={`Category for ${rowName}`}
+                                needsCategory={needsCategory(transaction.categoryId, transaction.transactionType)}
+                              />
                             </TableCell>
                             <TableCell>
-                              <Select
+                              <TypePicker
                                 value={transaction.transactionType}
-                                onValueChange={(value) => changeType(transaction, value as ManualTransactionType)}
-                              >
-                                <SelectTrigger aria-label={`Type for ${rowName}`} className="h-8 w-40">
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {MANUAL_TRANSACTION_TYPES.map((type) => (
-                                    <SelectItem key={type} value={type}>
-                                      {TRANSACTION_TYPE_LABELS[type]}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
+                                onChange={(value) => changeType(transaction, value as ManualTransactionType)}
+                                ariaLabel={`Type for ${rowName}`}
+                              />
                             </TableCell>
                             <TableCell className="tabular text-right whitespace-nowrap">
                               {money(dialog.flipSign ? -transaction.amountCents : transaction.amountCents)}

@@ -12,6 +12,9 @@
  * a spending category total in the first place (that is what exclusionary
  * means), so requiring a category from them would serve nothing.
  *
+ * (Amended 2026-11-30: the exemption is now transfers, card payments and
+ * income — not "the three exclusionary types". See `reviewStatusForCorrection`.)
+ *
  * This is the only thing that decides whether an M7 action lands on
  * `confirmed` or leaves a row at `needs_review`. It is deliberately NOT the
  * same rule as `import/staging.ts`'s `reviewStatusFor` — that one is about
@@ -25,32 +28,47 @@
  */
 
 /**
- * The full `transaction_type` enum has 8 values; `'adjustment'` is excluded
- * here on purpose. It reads as an internal bookkeeping concept (a balance
- * correction) rather than a "kind of transaction" an owner would
- * intentionally hand-pick, unlike the other seven — CLAUDE.md's "don't expose
- * a raw enum value merely because it exists." The database column still
- * accepts it; nothing this milestone builds can produce or require it. This
- * is the SAME list the manual type picker's Zod validation uses — the UI
- * cannot offer, and the server cannot accept via this path, anything outside
- * it.
+ * The types an owner can pick by hand — six of the eight the column accepts.
+ *
+ * `adjustment` and `fee` are left out. `adjustment` is internal bookkeeping (a
+ * balance correction), not a kind of transaction anyone picks. `fee` was
+ * pickable until 2026-11-30 and was dropped on the owner's "keep it simple"
+ * instruction: it is counted exactly like `expense` everywhere (same grid
+ * total, same category column), so the choice only ever added a seventh row to
+ * every type menu. No transaction carried it when it was dropped. Both stay in
+ * the database enum and in `TRANSACTION_TYPE_LABELS`, so an old row still
+ * displays correctly.
+ *
+ * This is the SAME list the type pickers render and the Server Actions'
+ * Zod validation accepts — the UI cannot offer, and the server cannot accept,
+ * anything outside it.
  */
 export const MANUAL_TRANSACTION_TYPES = [
   'expense',
-  'refund',
-  'fee',
   'income',
-  'transfer',
+  'refund',
   'credit_card_payment',
+  'transfer',
   'investment',
 ] as const;
 
 export type ManualTransactionType = (typeof MANUAL_TRANSACTION_TYPES)[number];
 
-export const EXCLUSIONARY_TRANSACTION_TYPES = ['transfer', 'credit_card_payment', 'investment'] as const;
+/**
+ * Types that never appear in any total — the owner's own money moving between
+ * their own accounts. A category on one of these would file it into a grid
+ * column it never reaches, so they do not take one: the pickers show "—",
+ * changing a row TO one of these clears its category, and every category write
+ * refuses them.
+ *
+ * `investment` is deliberately NOT here. It is excluded from Expenses but IS
+ * counted in Total Expenditure, in its own category column (e.g. "Stocks") — so
+ * it needs a category exactly like an expense does.
+ */
+export const CATEGORYLESS_TRANSACTION_TYPES = ['transfer', 'credit_card_payment'] as const;
 
-export function isExclusionaryType(transactionType: string): boolean {
-  return (EXCLUSIONARY_TRANSACTION_TYPES as readonly string[]).includes(transactionType);
+export function takesCategory(transactionType: string): boolean {
+  return !(CATEGORYLESS_TRANSACTION_TYPES as readonly string[]).includes(transactionType);
 }
 
 /**
@@ -58,18 +76,29 @@ export function isExclusionaryType(transactionType: string): boolean {
  * which is reserved for the system's own classification (M6). An owner acting
  * always produces either a resolved `'confirmed'` or an honest `'needs_review'`.
  *
- * `income` needs no category to be resolved, same as the exclusionary types:
- * the grid's Income total sums by `transaction_type` alone, never by
- * category — a category only matters for an opt-in breakdown by source
- * (`kind: 'income'` categories), not to be counted at all.
+ * Resolved without a category: transfers and card payments (they take none),
+ * and income (the grid's Income total sums by type alone; an income category is
+ * an optional breakdown). EVERYTHING ELSE — expense, refund, fee AND investment —
+ * needs one, because each lands in a category column of the grid.
+ *
+ * `investment` used to be resolved without one, as an "exclusionary" type. That
+ * was a bug: the grid counts investments in Total Expenditure, so a
+ * category-less investment was money in the total that no column showed, and
+ * Monthly raised its red "confirmed transactions have no category" banner for a
+ * row this very function had just called resolved.
  */
 export function reviewStatusForCorrection(
   categoryId: string | null,
   transactionType: string,
 ): 'confirmed' | 'needs_review' {
-  return categoryId !== null || isExclusionaryType(transactionType) || transactionType === 'income'
+  return categoryId !== null || !takesCategory(transactionType) || transactionType === 'income'
     ? 'confirmed'
     : 'needs_review';
+}
+
+/** The same rule, as the question the UI asks: should this row be flagged "Needs a category"? */
+export function needsCategory(categoryId: string | null, transactionType: string): boolean {
+  return reviewStatusForCorrection(categoryId, transactionType) === 'needs_review';
 }
 
 /**
@@ -86,6 +115,6 @@ export const TRANSACTION_TYPE_LABELS: Readonly<Record<string, string>> = {
   adjustment: 'Adjustment',
   income: 'Income',
   transfer: 'Transfer',
-  credit_card_payment: 'Credit Card Payment',
+  credit_card_payment: 'Card payment',
   investment: 'Investment',
 };

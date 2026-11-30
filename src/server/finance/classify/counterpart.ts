@@ -58,12 +58,19 @@ export function dateWindow(isoDate: string, days: number): { readonly start: str
   return { start: format(base - days * DAY_MS), end: format(base + days * DAY_MS) };
 }
 
-/** A committed transaction from the SQL-side pre-filter (owner, window, type_source='default', different account, description ILIKE the token). */
+/** A committed transaction from the SQL-side pre-filter (owner, window, linkable type_source, different account, description ILIKE the token). */
 export interface CounterpartCandidate {
   readonly id: string;
   readonly amountCents: number;
   readonly description: string;
   readonly accountType: AccountType;
+  /**
+   * Set when the owner typed this leg by hand as a transfer or card payment
+   * (`type_source = 'manual_confirmation'`). Such a leg can still be LINKED —
+   * linking changes neither its type nor its status, only records its partner —
+   * but only when the match agrees with the type the owner picked.
+   */
+  readonly lockedType?: 'transfer' | 'credit_card_payment' | null;
 }
 
 export interface QualifiedCounterpart {
@@ -90,6 +97,12 @@ export function findQualifyingCounterpart(
   amountCents: number,
   thisAccountType: AccountType,
   candidates: readonly CounterpartCandidate[],
+  /**
+   * The type the owner picked by hand for THIS row before commit, if any.
+   * Same rule as a candidate's `lockedType`: a hand-picked transfer or card
+   * payment still links, but only to a match of that same type.
+   */
+  thisLockedType: 'transfer' | 'credit_card_payment' | null = null,
 ): QualifiedCounterpart | null {
   const matches = candidates.filter(
     (candidate) =>
@@ -100,8 +113,15 @@ export function findQualifyingCounterpart(
 
   const match = matches[0]!;
   const isCardPayment = thisAccountType === 'credit_card' || match.accountType === 'credit_card';
+  const transactionType = isCardPayment ? 'credit_card_payment' : 'transfer';
 
-  return { id: match.id, transactionType: isCardPayment ? 'credit_card_payment' : 'transfer' };
+  // A hand-picked type on either leg is authoritative. If the bank's link
+  // says something different, the owner's decision stands and the two stay
+  // unlinked — never one leg quietly retyped to agree with the other.
+  if (thisLockedType !== null && thisLockedType !== transactionType) return null;
+  if (match.lockedType && match.lockedType !== transactionType) return null;
+
+  return { id: match.id, transactionType };
 }
 
 /**

@@ -11,7 +11,7 @@
  * by `src/features/finance/import/actions.ts`.
  */
 
-import { and, asc, desc, eq, gte, ilike, inArray, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 
 import { getDb } from '@/server/db';
 import type { AccountType } from '@/server/db/finance/accounts';
@@ -25,13 +25,14 @@ import {
 } from '@/server/db/schema';
 import {
   COUNTERPART_WINDOW_DAYS,
+  type CounterpartCandidate,
   type QualifiedCounterpart,
   dateWindow,
   extractConfirmationToken,
   findQualifyingCounterpart,
   isKnownCardPaymentReceived,
 } from '@/server/finance/classify/counterpart';
-import { type ManualTransactionType, reviewStatusForCorrection } from '@/server/finance/classify/manual';
+import { type ManualTransactionType, reviewStatusForCorrection, takesCategory } from '@/server/finance/classify/manual';
 import {
   defaultTransactionType,
   planStagedDecisions,
@@ -144,6 +145,58 @@ export async function getCommittedCounts(
  * checking statement) — same fallback `commitImport()` itself applies at
  * commit, so the preview and the eventual real classification agree.
  */
+/**
+ * Which committed rows may become the other leg of a transfer or card payment.
+ *
+ * Untouched rows (`type_source = 'default'`), as always — and, since
+ * 2026-11-30, a row the owner typed BY HAND as a transfer or card payment that
+ * has no partner yet. Linking that row records its partner and changes nothing
+ * else about it (see the follow-up UPDATE in `commitImport()`), so it does not
+ * overrule the owner's decision; refusing it left 25 of the owner's real card
+ * payments permanently unpaired, because picking the type at import — even
+ * re-picking what the app had already suggested — used to opt a row out of
+ * linking for good. Expense/income rows typed by hand stay out.
+ */
+function linkableCounterpartCondition() {
+  return or(
+    eq(financeTransactions.typeSource, 'default'),
+    and(
+      eq(financeTransactions.typeSource, 'manual_confirmation'),
+      inArray(financeTransactions.transactionType, ['transfer', 'credit_card_payment']),
+      isNull(financeTransactions.counterpartTransactionId),
+    ),
+  );
+}
+
+const COUNTERPART_CANDIDATE_COLUMNS = {
+  id: financeTransactions.id,
+  amountCents: financeTransactions.amountCents,
+  description: financeTransactions.originalDescription,
+  accountType: financeAccounts.type,
+  typeSource: financeTransactions.typeSource,
+  transactionType: financeTransactions.transactionType,
+};
+
+function toCounterpartCandidate(row: {
+  readonly id: string;
+  readonly amountCents: number;
+  readonly description: string;
+  readonly accountType: string;
+  readonly typeSource: string;
+  readonly transactionType: string;
+}): CounterpartCandidate {
+  return {
+    id: row.id,
+    amountCents: row.amountCents,
+    description: row.description,
+    accountType: row.accountType as AccountType,
+    lockedType:
+      row.typeSource === 'manual_confirmation'
+        ? (row.transactionType as 'transfer' | 'credit_card_payment')
+        : null,
+  };
+}
+
 export async function previewCounterpartType(
   ownerId: string,
   accountId: string,
@@ -157,19 +210,14 @@ export async function previewCounterpartType(
 
   const { start, end } = dateWindow(transactionDate, COUNTERPART_WINDOW_DAYS);
 
-  const candidates = await getDb()
-    .select({
-      id: financeTransactions.id,
-      amountCents: financeTransactions.amountCents,
-      description: financeTransactions.originalDescription,
-      accountType: financeAccounts.type,
-    })
+  const rows = await getDb()
+    .select(COUNTERPART_CANDIDATE_COLUMNS)
     .from(financeTransactions)
     .innerJoin(financeAccounts, eq(financeAccounts.id, financeTransactions.accountId))
     .where(
       and(
         eq(financeTransactions.ownerId, ownerId),
-        eq(financeTransactions.typeSource, 'default'),
+        linkableCounterpartCondition(),
         ne(financeTransactions.accountId, accountId),
         gte(financeTransactions.transactionDate, start),
         lte(financeTransactions.transactionDate, end),
@@ -177,7 +225,7 @@ export async function previewCounterpartType(
       ),
     );
 
-  const match = findQualifyingCounterpart(token, amountCents, accountType, candidates);
+  const match = findQualifyingCounterpart(token, amountCents, accountType, rows.map(toCounterpartCandidate));
   if (match) return match.transactionType;
 
   return isKnownCardPaymentReceived(accountType, description, amountCents) ? 'credit_card_payment' : null;
@@ -378,7 +426,14 @@ export interface FinanceImportRowView {
   readonly categoryId: string | null;
   /** Distinguishes an owner's own pick from a merchant-memory suggestion left untouched — see `reviewStatusFor`. */
   readonly categorizationSource: 'manual' | 'merchant_memory' | null;
-  readonly suggestedType: 'transfer' | 'credit_card_payment' | null;
+  /**
+   * When `typeOverridden` is false: the staging-time preview — `transfer`,
+   * `credit_card_payment`, or `null` (expense/income by sign at commit).
+   * When true: the owner's own pick, which can be ANY manual type. This was
+   * typed as the preview's two values only, while holding `expense`, `income`
+   * and the rest whenever the owner picked one.
+   */
+  readonly suggestedType: ManualTransactionType | null;
   readonly typeOverridden: boolean;
   readonly reviewNote: string | null;
   readonly parseError: string | null;
@@ -423,8 +478,65 @@ export async function getImportRows(
   return rows.map((row) => ({
     ...row,
     categorizationSource: row.categorizationSource as 'manual' | 'merchant_memory' | null,
-    suggestedType: row.suggestedType as 'transfer' | 'credit_card_payment' | null,
+    suggestedType: row.suggestedType as ManualTransactionType | null,
   }));
+}
+
+/**
+ * Take back a hand-picked type: the row returns to "Automatic", with the
+ * staging-time preview recomputed against history as it is NOW (the other leg
+ * of a payment may have been imported since this row was staged).
+ *
+ * The type picker used to offer "Automatic" and silently ignore it, so a type
+ * picked once — even by accident — could not be undone short of discarding the
+ * whole import. Returns the fresh preview, because the review screen keeps its
+ * rows in local state and does not re-read them.
+ */
+export async function resetRowType(
+  ownerId: string,
+  importId: string,
+  rowId: string,
+): Promise<'transfer' | 'credit_card_payment' | null> {
+  const imp = await getImportForOwner(ownerId, importId);
+  if (imp.status !== 'review') throw new ImportNotReviewableError(imp.status);
+
+  const [row] = await getDb()
+    .select({
+      description: financeImportRows.description,
+      transactionDate: financeImportRows.transactionDate,
+      amountCents: financeImportRows.amountCents,
+    })
+    .from(financeImportRows)
+    .where(and(eq(financeImportRows.id, rowId), eq(financeImportRows.importId, importId)))
+    .limit(1);
+  if (!row) throw new NotFoundError('Import row');
+
+  const [account] = await getDb()
+    .select({ type: financeAccounts.type })
+    .from(financeAccounts)
+    .where(and(eq(financeAccounts.id, imp.accountId), eq(financeAccounts.ownerId, ownerId)))
+    .limit(1);
+  if (!account) throw new NotFoundError('Account');
+
+  // A parse-failed row has nothing to preview — and can never be imported.
+  const suggestedType =
+    row.description === null || row.transactionDate === null || row.amountCents === null
+      ? null
+      : await previewCounterpartType(
+          ownerId,
+          imp.accountId,
+          account.type as AccountType,
+          row.description,
+          row.transactionDate,
+          row.amountCents,
+        );
+
+  await getDb()
+    .update(financeImportRows)
+    .set({ suggestedType, typeOverridden: false, updatedAt: new Date() })
+    .where(and(eq(financeImportRows.id, rowId), eq(financeImportRows.importId, importId)));
+
+  return suggestedType;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -724,11 +836,16 @@ export async function commitImport(ownerId: string, importId: string): Promise<C
     >();
 
     for (const row of toInsert) {
-      // An owner's own pre-commit type pick is authoritative — never a
-      // candidate for auto-matching, and therefore never linked as anyone
-      // else's counterpart either. Same reasoning as the `type_source =
-      // 'default'` SQL filter below, one step earlier.
-      if (row.typeOverridden) continue;
+      // An owner's own pre-commit type pick is authoritative. A hand-picked
+      // transfer or card payment can still be LINKED to its other leg —
+      // `findQualifyingCounterpart` only links it to a match of the same type —
+      // but any other hand-picked type (it is an expense, it is income) means
+      // the owner says this is not one leg of a pair, so it is not matched.
+      const lockedType =
+        row.typeOverridden && (row.suggestedType === 'transfer' || row.suggestedType === 'credit_card_payment')
+          ? row.suggestedType
+          : null;
+      if (row.typeOverridden && lockedType === null) continue;
 
       const token = extractConfirmationToken(row.description!);
       if (!token) continue;
@@ -736,22 +853,16 @@ export async function commitImport(ownerId: string, importId: string): Promise<C
       const { start, end } = dateWindow(row.transactionDate!, COUNTERPART_WINDOW_DAYS);
 
       const candidates = await tx
-        .select({
-          id: financeTransactions.id,
-          amountCents: financeTransactions.amountCents,
-          description: financeTransactions.originalDescription,
-          accountType: financeAccounts.type,
-        })
+        .select(COUNTERPART_CANDIDATE_COLUMNS)
         .from(financeTransactions)
         .innerJoin(financeAccounts, eq(financeAccounts.id, financeTransactions.accountId))
         .where(
           and(
             eq(financeTransactions.ownerId, ownerId),
-            // Never touch a row a rule, a prior match, or (once M7 ships) a
-            // manual confirmation already decided — see schema.ts and
-            // FINANCE.md. Filtered here so an ineligible row can't even be
-            // selected as a candidate, not just skipped when found.
-            eq(financeTransactions.typeSource, 'default'),
+            // Filtered here so an ineligible row can't even be selected as a
+            // candidate, not just skipped when found. See the condition's own
+            // comment for which rows qualify.
+            linkableCounterpartCondition(),
             ne(financeTransactions.accountId, accountId),
             gte(financeTransactions.transactionDate, start),
             lte(financeTransactions.transactionDate, end),
@@ -759,8 +870,10 @@ export async function commitImport(ownerId: string, importId: string): Promise<C
           ),
         );
 
-      const eligible = candidates.filter((candidate) => !claimedCounterpartIds.has(candidate.id));
-      const match = findQualifyingCounterpart(token, row.amountCents!, accountType, eligible);
+      const eligible = candidates
+        .filter((candidate) => !claimedCounterpartIds.has(candidate.id))
+        .map(toCounterpartCandidate);
+      const match = findQualifyingCounterpart(token, row.amountCents!, accountType, eligible, lockedType);
 
       if (match) {
         matchByRowId.set(row.id, match);
@@ -770,6 +883,8 @@ export async function commitImport(ownerId: string, importId: string): Promise<C
 
     let autoClassifiedCount = 0;
     const fallbackClassifiedIds = new Set<string>();
+    /** The category each row is actually committed with — `null` for a card payment or transfer, whatever was suggested. */
+    const committedCategoryByRowId = new Map<string, string | null>();
 
     if (toInsert.length > 0) {
       const inserted = await tx
@@ -777,12 +892,21 @@ export async function commitImport(ownerId: string, importId: string): Promise<C
         .values(
           toInsert.map((row) => {
             const match = matchByRowId.get(row.id);
-            const categoryId = row.suggestedCategoryId;
             // Narrowed by construction: `staging.ts`/`updateRowDecision` never
             // write anything else into this column.
-            const categorizationSource = row.categorizationSource as 'manual' | 'merchant_memory' | null;
-            const classified = classifyRow(row, accountType, match, categoryId, categorizationSource);
+            const suggestedSource = row.categorizationSource as 'manual' | 'merchant_memory' | null;
+            const typed = classifyRow(row, accountType, match, row.suggestedCategoryId, suggestedSource);
+            // A card payment or transfer takes no category (`takesCategory`),
+            // even when merchant memory or the owner put one on the staged row
+            // — it would file the payment under a column it never reaches.
+            const categoryId = takesCategory(typed.transactionType) ? row.suggestedCategoryId : null;
+            const categorizationSource = categoryId === null ? null : suggestedSource;
+            const classified =
+              categoryId === row.suggestedCategoryId
+                ? typed
+                : classifyRow(row, accountType, match, categoryId, categorizationSource);
             if (classified.viaLocalFallback) fallbackClassifiedIds.add(row.id);
+            committedCategoryByRowId.set(row.id, categoryId);
 
             return {
               ownerId,
@@ -844,22 +968,41 @@ export async function commitImport(ownerId: string, importId: string): Promise<C
               eq(financeTransactions.typeSource, 'default'),
             ),
           );
+
+        // The other kind of linkable leg: one the owner typed by hand. Only
+        // its partner is recorded — its type (already this match's type, or
+        // `findQualifyingCounterpart` would have refused), its type_source and
+        // its review status are the owner's and are left exactly as they are.
+        await tx
+          .update(financeTransactions)
+          .set({ counterpartTransactionId: newTransactionId, updatedAt: new Date() })
+          .where(
+            and(
+              eq(financeTransactions.id, match.id),
+              eq(financeTransactions.ownerId, ownerId),
+              eq(financeTransactions.typeSource, 'manual_confirmation'),
+              eq(financeTransactions.transactionType, match.transactionType),
+              isNull(financeTransactions.counterpartTransactionId),
+            ),
+          );
       }
 
       // Merchant memory: remember whatever category ended up on each
       // committed row, whatever its source. The owner's current choice always
       // wins going forward, whether that choice was made just now or is a
-      // suggestion they left untouched.
+      // suggestion they left untouched. A row committed WITHOUT its suggested
+      // category (a card payment or transfer) teaches nothing.
       for (const row of toInsert) {
-        if (!row.suggestedCategoryId || !row.merchantKey) continue;
+        const categoryId = committedCategoryByRowId.get(row.id) ?? null;
+        if (!categoryId || !row.merchantKey) continue;
 
         await tx
           .insert(financeMerchantMemory)
-          .values({ ownerId, merchantKey: row.merchantKey, categoryId: row.suggestedCategoryId })
+          .values({ ownerId, merchantKey: row.merchantKey, categoryId })
           .onConflictDoUpdate({
             target: [financeMerchantMemory.ownerId, financeMerchantMemory.merchantKey],
             set: {
-              categoryId: row.suggestedCategoryId,
+              categoryId,
               confirmedCount: sql`${financeMerchantMemory.confirmedCount} + 1`,
               lastConfirmedAt: new Date(),
             },
