@@ -120,6 +120,11 @@ export function MoneyFlowChart({
           sort={false}
           iterations={0}
           linkCurvature={0.5}
+          // Off: Recharts' keyboard layer makes the whole SVG a tab stop, so a
+          // mouse click drew a focus box around the chart (owner, 2026-11-30)
+          // while adding nothing — screen readers get the figures from the
+          // list below the chart instead.
+          accessibilityLayer={false}
           margin={{ top: 24, right: 190, bottom: 8, left: 150 }}
           node={(props: NodeProps) => <FlowNodeShape {...props} />}
           link={(props: LinkProps) => <FlowLinkShape {...props} />}
