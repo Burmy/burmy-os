@@ -280,7 +280,8 @@ test.describe('monthly grid', () => {
     // reveals the input, blur/Enter commits and reverts to text.
     await dialog.getByRole('button', { name: /^Merchant for/ }).click();
     const merchantInput = dialog.getByRole('textbox', { name: /^Merchant for/ });
-    await expect(merchantInput).toHaveValue('CORNER MARKET');
+    // The short display name, not the stored all-caps one (2026-11-30).
+    await expect(merchantInput).toHaveValue('Corner Market');
     await merchantInput.fill('RENAMED MARKET');
     await merchantInput.blur();
     await expect(dialog.getByRole('button', { name: /^Merchant for/ })).toHaveText('RENAMED MARKET');
@@ -317,16 +318,28 @@ test.describe('monthly grid', () => {
     // of the actual write landing — `expect.poll` retries instead of
     // trusting a single snapshot. See transactions.spec.ts's own version of
     // this same fix for the longer version of this reasoning.
+    //
+    // The rename lands in merchant memory's `display_name`; the row's stored
+    // `normalized_merchant` is never rewritten (2026-11-30).
     await expect
       .poll(async () =>
         withDb(async (sql) => {
-          const rows = await sql<{ normalized_merchant: string | null; notes: string | null; transaction_type: string }[]>`
+          const [txn] = await sql<{ normalized_merchant: string | null; notes: string | null; transaction_type: string }[]>`
             select "normalized_merchant", "notes", "transaction_type" from "finance_transactions"
             where "owner_id" = ${ownerId}
           `;
-          return rows[0];
+          const [memory] = await sql<{ display_name: string | null }[]>`
+            select "display_name" from "finance_merchant_memory"
+            where "owner_id" = ${ownerId} and "merchant_key" = 'CORNERMARKET'
+          `;
+          return { ...txn, display_name: memory?.display_name ?? null };
         }),
       )
-      .toEqual({ normalized_merchant: 'RENAMED MARKET', notes: 'Weekly groceries', transaction_type: 'refund' });
+      .toEqual({
+        normalized_merchant: 'CORNER MARKET',
+        notes: 'Weekly groceries',
+        transaction_type: 'refund',
+        display_name: 'RENAMED MARKET',
+      });
   });
 });

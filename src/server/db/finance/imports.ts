@@ -33,15 +33,20 @@ import {
   isKnownCardPaymentReceived,
 } from '@/server/finance/classify/counterpart';
 import { type ManualTransactionType, reviewStatusForCorrection, takesCategory } from '@/server/finance/classify/manual';
+import { type TypeRule, matchTypeRule } from '@/server/finance/classify/type-rules';
 import {
   defaultTransactionType,
   planStagedDecisions,
   reviewStatusFor,
 } from '@/server/finance/import/staging';
 import type { CommittedMatch } from '@/server/finance/import/staging';
+import { merchantKeyFrom } from '@/server/finance/merchant';
+import { displayMerchantName } from '@/server/finance/merchant-display';
 import { fromDb } from '@/server/finance/money';
 import type { AdapterId } from '@/server/finance/parse/types';
 import { ImportNotReviewableError, NotFoundError } from './errors';
+import { getMerchantDisplayNames, renameMerchant } from './merchant-memory';
+import { listTypeRules, recordTypeRuleMatches, rememberTypeChoice } from './type-rules';
 
 /** Enforced client-side too, but the server never trusts that. */
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
@@ -161,7 +166,9 @@ function linkableCounterpartCondition() {
   return or(
     eq(financeTransactions.typeSource, 'default'),
     and(
-      eq(financeTransactions.typeSource, 'manual_confirmation'),
+      // Typed by hand, or by a rule the owner taught — both are the owner's
+      // decision about the TYPE, and neither forbids recording a partner.
+      inArray(financeTransactions.typeSource, ['manual_confirmation', 'rule']),
       inArray(financeTransactions.transactionType, ['transfer', 'credit_card_payment']),
       isNull(financeTransactions.counterpartTransactionId),
     ),
@@ -191,7 +198,7 @@ function toCounterpartCandidate(row: {
     description: row.description,
     accountType: row.accountType as AccountType,
     lockedType:
-      row.typeSource === 'manual_confirmation'
+      row.typeSource === 'manual_confirmation' || row.typeSource === 'rule'
         ? (row.transactionType as 'transfer' | 'credit_card_payment')
         : null,
   };
@@ -437,6 +444,8 @@ export interface FinanceImportRowView {
   readonly typeOverridden: boolean;
   readonly reviewNote: string | null;
   readonly parseError: string | null;
+  /** The owner's name for the merchant, else the automatic short name. */
+  readonly displayName: string;
 }
 
 export async function getImportRows(
@@ -475,11 +484,38 @@ export async function getImportRows(
   // Narrowed by construction: staging.ts/updateRowDecision never write
   // anything else into either column — same reasoning as commitImport()'s
   // own cast below.
+  const keyOf = (row: { normalizedMerchant: string | null; description: string | null }): string =>
+    merchantKeyFrom(row.normalizedMerchant ?? row.description ?? '');
+  const names = await getMerchantDisplayNames(ownerId, rows.map(keyOf));
+
   return rows.map((row) => ({
     ...row,
     categorizationSource: row.categorizationSource as 'manual' | 'merchant_memory' | null,
     suggestedType: row.suggestedType as ManualTransactionType | null,
+    displayName: names.get(keyOf(row)) ?? displayMerchantName(row.normalizedMerchant, row.description ?? ''),
   }));
+}
+
+/**
+ * Rename the merchant a staged row belongs to — remembered for every past and
+ * future transaction from it, exactly like renaming on Transactions. The
+ * staged row itself is not rewritten: its `normalized_merchant` is what the
+ * merchant key comes from (see `updateTransactionMerchant`).
+ */
+export async function renameImportRowMerchant(
+  ownerId: string,
+  importId: string,
+  rowId: string,
+  displayName: string | null,
+): Promise<void> {
+  await getImportForOwner(ownerId, importId);
+  const [row] = await getDb()
+    .select({ normalizedMerchant: financeImportRows.normalizedMerchant, description: financeImportRows.description })
+    .from(financeImportRows)
+    .where(and(eq(financeImportRows.id, rowId), eq(financeImportRows.importId, importId)))
+    .limit(1);
+  if (!row) throw new NotFoundError('Import row');
+  await renameMerchant(ownerId, merchantKeyFrom(row.normalizedMerchant ?? row.description ?? ''), displayName);
 }
 
 /**
@@ -518,18 +554,13 @@ export async function resetRowType(
     .limit(1);
   if (!account) throw new NotFoundError('Account');
 
-  // A parse-failed row has nothing to preview — and can never be imported.
-  const suggestedType =
-    row.description === null || row.transactionDate === null || row.amountCents === null
-      ? null
-      : await previewCounterpartType(
-          ownerId,
-          imp.accountId,
-          account.type as AccountType,
-          row.description,
-          row.transactionDate,
-          row.amountCents,
-        );
+  const suggestedType = await previewRowType(
+    ownerId,
+    imp.accountId,
+    account.type as AccountType,
+    row,
+    await listTypeRules(ownerId),
+  );
 
   await getDb()
     .update(financeImportRows)
@@ -537,6 +568,78 @@ export async function resetRowType(
     .where(and(eq(financeImportRows.id, rowId), eq(financeImportRows.importId, importId)));
 
   return suggestedType;
+}
+
+/**
+ * What "Automatic" will resolve to for one staged row, as far as anything
+ * outside the commit can know: the bank-linked counterpart (or the BoA
+ * card-payment pattern) first, then the owner's remembered rule — the same
+ * order `classifyRow` applies. `null` = expense or income by sign.
+ *
+ * ONE function for every place a preview is computed — at upload, on taking
+ * back a pick, and on every load of the review screen — so the three can
+ * never disagree about what a row will become.
+ */
+export async function previewRowType(
+  ownerId: string,
+  accountId: string,
+  accountType: AccountType,
+  row: {
+    readonly description: string | null;
+    readonly transactionDate: string | null;
+    readonly amountCents: number | null;
+  },
+  rules: readonly TypeRule[],
+): Promise<'transfer' | 'credit_card_payment' | null> {
+  // A parse-failed row has nothing to preview — and can never be imported.
+  if (row.description === null || row.transactionDate === null || row.amountCents === null) return null;
+
+  const linked = await previewCounterpartType(
+    ownerId,
+    accountId,
+    accountType,
+    row.description,
+    row.transactionDate,
+    row.amountCents,
+  );
+  return linked ?? matchTypeRule(row.description, rules)?.transactionType ?? null;
+}
+
+/**
+ * The staged rows with every UNTOUCHED row's preview recomputed against the
+ * present — for the review screen.
+ *
+ * The stored preview was computed at upload. Two things change it afterwards:
+ * the other half of a payment being imported (upload the checking statement,
+ * then commit the card statement, and the checking rows still said "Needs a
+ * category"), and the owner teaching a new rule on another screen. Recomputed
+ * in memory on read, not written back: the commit re-derives everything for
+ * itself regardless, so the stored value only ever needs to be a starting
+ * point. A row the owner overrode is returned exactly as stored.
+ */
+export async function getImportRowsWithLivePreview(
+  ownerId: string,
+  importId: string,
+): Promise<FinanceImportRowView[]> {
+  const imp = await getImportForOwner(ownerId, importId);
+  const rows = await getImportRows(ownerId, importId);
+  if (imp.status !== 'review') return rows;
+
+  const [account] = await getDb()
+    .select({ type: financeAccounts.type })
+    .from(financeAccounts)
+    .where(and(eq(financeAccounts.id, imp.accountId), eq(financeAccounts.ownerId, ownerId)))
+    .limit(1);
+  if (!account) return rows;
+
+  const rules = await listTypeRules(ownerId);
+  return Promise.all(
+    rows.map(async (row) => {
+      if (row.typeOverridden || row.parseError !== null) return row;
+      const suggestedType = await previewRowType(ownerId, imp.accountId, account.type as AccountType, row, rules);
+      return suggestedType === row.suggestedType ? row : { ...row, suggestedType };
+    }),
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -656,11 +759,13 @@ function classifyRow(
   match: QualifiedCounterpart | undefined,
   categoryId: string | null,
   categorizationSource: 'manual' | 'merchant_memory' | null,
+  /** The owner's remembered type choice for this description, if any — see `classify/type-rules.ts`. */
+  rule: TypeRule | null = null,
 ): {
   readonly transactionType: ManualTransactionType;
-  readonly typeSource: 'default' | 'counterpart_match' | 'manual_confirmation';
+  readonly typeSource: 'default' | 'counterpart_match' | 'manual_confirmation' | 'rule';
   readonly reviewStatus: 'confirmed' | 'auto' | 'needs_review';
-  /** True only via `isKnownCardPaymentReceived` — required zero manual input, same as a real match. */
+  /** True via `isKnownCardPaymentReceived` or a remembered rule — required zero manual input, same as a real match. */
   readonly viaLocalFallback: boolean;
 } {
   if (row.typeOverridden) {
@@ -679,6 +784,19 @@ function classifyRow(
       typeSource: 'counterpart_match',
       reviewStatus: 'auto',
       viaLocalFallback: false,
+    };
+  }
+
+  // An explicit, owner-taught rule — invariant 5's first permitted path. It
+  // outranks the BoA pattern below (the owner said so) but not a real
+  // counterpart match, which agrees with it by construction: the matching
+  // loop only links a rule-typed row to a match of the rule's own type.
+  if (rule) {
+    return {
+      transactionType: rule.transactionType,
+      typeSource: 'rule',
+      reviewStatus: 'auto',
+      viaLocalFallback: true,
     };
   }
 
@@ -835,17 +953,28 @@ export async function commitImport(ownerId: string, importId: string): Promise<C
       { readonly id: string; readonly transactionType: 'transfer' | 'credit_card_payment' }
     >();
 
+    // The owner's remembered type choices, read once for the whole batch.
+    const typeRules = await listTypeRules(ownerId, tx);
+    const ruleByRowId = new Map<string, TypeRule>();
     for (const row of toInsert) {
-      // An owner's own pre-commit type pick is authoritative. A hand-picked
-      // transfer or card payment can still be LINKED to its other leg —
-      // `findQualifyingCounterpart` only links it to a match of the same type —
-      // but any other hand-picked type (it is an expense, it is income) means
-      // the owner says this is not one leg of a pair, so it is not matched.
-      const lockedType =
+      if (row.typeOverridden) continue;
+      const rule = matchTypeRule(row.description!, typeRules);
+      if (rule) ruleByRowId.set(row.id, rule);
+    }
+
+    for (const row of toInsert) {
+      // An owner's own pre-commit type pick is authoritative, and so is a
+      // remembered rule. A transfer or card payment set either way can still
+      // be LINKED to its other leg — `findQualifyingCounterpart` only links it
+      // to a match of the same type — but any other hand-picked type (it is an
+      // expense, it is income) means the owner says this is not one leg of a
+      // pair, so it is not matched.
+      const overrideType =
         row.typeOverridden && (row.suggestedType === 'transfer' || row.suggestedType === 'credit_card_payment')
           ? row.suggestedType
           : null;
-      if (row.typeOverridden && lockedType === null) continue;
+      if (row.typeOverridden && overrideType === null) continue;
+      const lockedType = overrideType ?? ruleByRowId.get(row.id)?.transactionType ?? null;
 
       const token = extractConfirmationToken(row.description!);
       if (!token) continue;
@@ -895,7 +1024,8 @@ export async function commitImport(ownerId: string, importId: string): Promise<C
             // Narrowed by construction: `staging.ts`/`updateRowDecision` never
             // write anything else into this column.
             const suggestedSource = row.categorizationSource as 'manual' | 'merchant_memory' | null;
-            const typed = classifyRow(row, accountType, match, row.suggestedCategoryId, suggestedSource);
+            const rule = ruleByRowId.get(row.id) ?? null;
+            const typed = classifyRow(row, accountType, match, row.suggestedCategoryId, suggestedSource, rule);
             // A card payment or transfer takes no category (`takesCategory`),
             // even when merchant memory or the owner put one on the staged row
             // — it would file the payment under a column it never reaches.
@@ -904,7 +1034,7 @@ export async function commitImport(ownerId: string, importId: string): Promise<C
             const classified =
               categoryId === row.suggestedCategoryId
                 ? typed
-                : classifyRow(row, accountType, match, categoryId, categorizationSource);
+                : classifyRow(row, accountType, match, categoryId, categorizationSource, rule);
             if (classified.viaLocalFallback) fallbackClassifiedIds.add(row.id);
             committedCategoryByRowId.set(row.id, categoryId);
 
@@ -980,7 +1110,7 @@ export async function commitImport(ownerId: string, importId: string): Promise<C
             and(
               eq(financeTransactions.id, match.id),
               eq(financeTransactions.ownerId, ownerId),
-              eq(financeTransactions.typeSource, 'manual_confirmation'),
+              inArray(financeTransactions.typeSource, ['manual_confirmation', 'rule']),
               eq(financeTransactions.transactionType, match.transactionType),
               isNull(financeTransactions.counterpartTransactionId),
             ),
@@ -1008,6 +1138,20 @@ export async function commitImport(ownerId: string, importId: string): Promise<C
             },
           });
       }
+
+      // Remembered type choices: a type the owner picked on this screen is
+      // remembered for its description (see `rememberTypeChoice`), and the
+      // rules that did the work this time are counted.
+      for (const row of toInsert) {
+        if (row.typeOverridden && row.suggestedType !== null) {
+          await rememberTypeChoice(tx, ownerId, row.description!, row.suggestedType);
+        }
+      }
+      await recordTypeRuleMatches(
+        tx,
+        ownerId,
+        [...ruleByRowId.values()].map((rule) => rule.id),
+      );
 
       autoClassifiedCount = toInsert.filter(
         (row) =>

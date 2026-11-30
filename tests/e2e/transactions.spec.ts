@@ -340,8 +340,9 @@ test.describe('transactions ledger', () => {
     await merchantInput.blur();
     await expect(row.getByRole('button', { name: /^Merchant for/ })).toHaveText('RENAMED MARKET');
 
-    // Note starts as a muted placeholder, not an empty bordered box.
-    await expect(row.getByRole('button', { name: /^Note for/ })).toHaveText('Add note');
+    // Note starts as a faint icon, not an empty bordered box (2026-11-30).
+    await expect(row.getByRole('button', { name: /^Note for/ })).toHaveText('');
+    await expect(row.getByRole('button', { name: /^Note for/ })).toHaveAttribute('title', 'Add a note');
     await row.getByRole('button', { name: /^Note for/ }).click();
     const noteInput = row.getByRole('textbox', { name: /^Note for/ });
     await noteInput.fill('Weekly groceries');
@@ -353,15 +354,23 @@ test.describe('transactions ledger', () => {
     // it via `startTransition` without the blur handler awaiting it, so a
     // plain one-shot read right after can race ahead of the actual write.
     // `expect.poll` retries instead of trusting a single snapshot.
+    //
+    // A rename names the MERCHANT (merchant memory's `display_name`) and leaves
+    // the row's stored `normalized_merchant` alone — see
+    // `updateTransactionMerchant` for why (2026-11-30).
     await expect
       .poll(async () =>
         withDb(async (sql) => {
-          const rows = await sql<{ normalized_merchant: string | null; notes: string | null }[]>`
+          const [txn] = await sql<{ normalized_merchant: string | null; notes: string | null }[]>`
             select "normalized_merchant", "notes" from "finance_transactions" where "owner_id" = ${ownerId}
           `;
-          return rows[0];
+          const [memory] = await sql<{ display_name: string | null }[]>`
+            select "display_name" from "finance_merchant_memory"
+            where "owner_id" = ${ownerId} and "merchant_key" = 'LARSENS'
+          `;
+          return { ...txn, display_name: memory?.display_name ?? null };
         }),
       )
-      .toEqual({ normalized_merchant: 'RENAMED MARKET', notes: 'Weekly groceries' });
+      .toEqual({ normalized_merchant: "LARSEN'S", notes: 'Weekly groceries', display_name: 'RENAMED MARKET' });
   });
 });

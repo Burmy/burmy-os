@@ -18,8 +18,13 @@ import {
 } from '@/components/ui/table';
 import { toast } from '@/components/ui/toast';
 import { EmptyState } from '@/components/finance/empty-state';
-import { InlineEditText } from '@/components/finance/inline-edit-text';
-import { CategoryPicker, TransactionAmount, TypePicker } from '@/components/finance/transaction-fields';
+import {
+  CategoryPicker,
+  MerchantCell,
+  NoteField,
+  TransactionAmount,
+  TypePicker,
+} from '@/components/finance/transaction-fields';
 import { formatHumanDate } from '@/lib/format-date';
 import { useNavigate } from '@/lib/use-navigate';
 import type { FinanceCategory } from '@/server/db/finance/categories';
@@ -37,6 +42,7 @@ import {
   needsCategory,
   takesCategory,
 } from '@/server/finance/classify/manual';
+import { displayMerchantName } from '@/server/finance/merchant-display';
 import { MerchantRuleDialog } from './merchant-rule-dialog';
 import {
   previewMerchantRuleAction,
@@ -175,14 +181,30 @@ export function TransactionsTable({
     });
   }
 
+  /**
+   * Renames the MERCHANT — every row on screen from it follows at once, and
+   * every past and future transaction from it on the next load. Blank goes
+   * back to the automatic short name.
+   */
   function saveMerchant(row: LedgerTransaction, value: string): void {
     const trimmed = value.trim();
-    if (trimmed === (row.normalizedMerchant ?? '')) return;
-    setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, normalizedMerchant: trimmed || null } : r)));
+    if (trimmed === row.displayName) return;
+    const sameMerchant = (r: LedgerTransaction): boolean => r.normalizedMerchant === row.normalizedMerchant;
+    setRows((prev) =>
+      prev.map((r) =>
+        sameMerchant(r)
+          ? { ...r, displayName: trimmed || displayMerchantName(r.normalizedMerchant, r.originalDescription) }
+          : r,
+      ),
+    );
 
     startTransition(async () => {
       const result = await updateTransactionMerchantAction(row.id, trimmed);
-      if (!result.ok) toast.error(result.error);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      router.refresh();
     });
   }
 
@@ -310,37 +332,28 @@ export function TransactionsTable({
               <TableRow>
                 <TableHead>Date</TableHead>
                 <TableHead>Merchant</TableHead>
-                <TableHead>Note</TableHead>
                 <TableHead className="text-right">Amount</TableHead>
                 <TableHead>Category</TableHead>
                 <TableHead>Type</TableHead>
+                <TableHead>
+                  <span className="sr-only">Note</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {rows.map((row) => {
-                const rowName = row.normalizedMerchant ?? row.originalDescription;
+                const rowName = row.displayName || row.originalDescription;
                 return (
                   <TableRow key={row.id}>
                     <TableCell className="text-muted-foreground whitespace-nowrap">
                       {formatHumanDate(row.transactionDate)}
                     </TableCell>
-                    <TableCell className="max-w-48">
-                      <InlineEditText
-                        value={row.normalizedMerchant ?? ''}
-                        onSave={(value) => saveMerchant(row, value)}
+                    <TableCell>
+                      <MerchantCell
+                        displayName={row.displayName}
+                        rawText={row.originalDescription}
+                        onRename={(value) => saveMerchant(row, value)}
                         ariaLabel={`Merchant for ${rowName}`}
-                        placeholder="(no merchant)"
-                      />
-                      <div className="text-muted-foreground truncate text-xs" title={row.originalDescription}>
-                        {row.originalDescription}
-                      </div>
-                    </TableCell>
-                    <TableCell className="max-w-40">
-                      <InlineEditText
-                        value={row.notes ?? ''}
-                        onSave={(value) => saveNote(row, value)}
-                        ariaLabel={`Note for ${rowName}`}
-                        placeholder="Add note"
                       />
                     </TableCell>
                     <TableCell>
@@ -371,6 +384,13 @@ export function TransactionsTable({
                           </p>
                         ) : null}
                       </div>
+                    </TableCell>
+                    <TableCell>
+                      <NoteField
+                        value={row.notes}
+                        onSave={(value) => saveNote(row, value)}
+                        ariaLabel={`Note for ${rowName}`}
+                      />
                     </TableCell>
                   </TableRow>
                 );

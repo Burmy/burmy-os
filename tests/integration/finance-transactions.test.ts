@@ -344,17 +344,41 @@ describe('updateTransactionMerchant / updateTransactionNote — post-commit edit
     return { merchant: row?.normalized_merchant ?? null, notes: row?.notes ?? null };
   }
 
-  it('corrects the display name without touching dedupe identity or merchant memory', async () => {
+  // Since 2026-11-30 a rename names the MERCHANT, remembered in
+  // `finance_merchant_memory.display_name`. It used to overwrite this one row's
+  // `normalized_merchant`, which moved the row to a different merchant key.
+  it('renames the merchant — every row from it shows the name, and the stored name is untouched', async () => {
     const owner = await makeOwner('owner@burmy.test');
     const accountId = await makeAccountId(owner);
     const id = await seedTransaction({ ownerId: owner, accountId, normalizedMerchant: 'ORIGINAL NAME' });
+    const sibling = await seedTransaction({ ownerId: owner, accountId, normalizedMerchant: 'ORIGINAL NAME' });
 
-    await transactions.updateTransactionMerchant(owner, id, 'RENAMED MERCHANT');
+    await transactions.updateTransactionMerchant(owner, id, 'Renamed Merchant');
 
-    expect((await getMerchantAndNotes(id)).merchant).toBe('RENAMED MERCHANT');
+    expect((await getMerchantAndNotes(id)).merchant).toBe('ORIGINAL NAME');
     const { sql } = await harness();
-    const memory = await sql`select * from "finance_merchant_memory" where "owner_id" = ${owner}`;
-    expect(memory).toHaveLength(0);
+    const memory = await sql<{ merchant_key: string; display_name: string | null; category_id: string | null }[]>`
+      select "merchant_key", "display_name", "category_id" from "finance_merchant_memory" where "owner_id" = ${owner}
+    `;
+    // A name only — naming a merchant never categorizes it.
+    expect(memory).toEqual([{ merchant_key: 'ORIGINALNAME', display_name: 'Renamed Merchant', category_id: null }]);
+
+    const page = await transactions.listTransactionsLedger(owner, { year: 2026 }, 1);
+    const names = new Map(page.rows.map((row) => [row.id, row.displayName]));
+    expect(names.get(id)).toBe('Renamed Merchant');
+    expect(names.get(sibling)).toBe('Renamed Merchant');
+  });
+
+  it('a blank rename goes back to the automatic short name', async () => {
+    const owner = await makeOwner('owner@burmy.test');
+    const accountId = await makeAccountId(owner);
+    const id = await seedTransaction({ ownerId: owner, accountId, normalizedMerchant: 'TACO BUENO 3273' });
+
+    await transactions.updateTransactionMerchant(owner, id, 'Lunch spot');
+    await transactions.updateTransactionMerchant(owner, id, null);
+
+    const page = await transactions.listTransactionsLedger(owner, { year: 2026 }, 1);
+    expect(page.rows.find((row) => row.id === id)?.displayName).toBe('Taco Bueno');
   });
 
   it('sets and clears a note', async () => {

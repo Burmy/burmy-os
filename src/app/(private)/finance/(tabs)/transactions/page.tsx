@@ -115,7 +115,7 @@ export default async function TransactionsPage({
             <span>
               {summary.totalCount} transaction{summary.totalCount === 1 ? '' : 's'}
             </span>
-            {summary.needsReviewCount > 0 ? <span>{summary.needsReviewCount} need review</span> : null}
+            {summary.needsReviewCount > 0 ? <span>{summary.needsReviewCount} need a category</span> : null}
           </>
         }
         actions={

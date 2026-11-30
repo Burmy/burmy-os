@@ -11,7 +11,7 @@ import { NotFoundError } from '@/server/db/finance/errors';
 import {
   findPriorFileUpload,
   getImportForOwner,
-  getImportRows,
+  getImportRowsWithLivePreview,
 } from '@/server/db/finance/imports';
 
 export const metadata: Metadata = { title: 'Review import — Burmy' };
@@ -33,7 +33,7 @@ export default async function ImportReviewPage({
   }
 
   const [rows, categories, accounts, priorUpload] = await Promise.all([
-    getImportRows(owner.userId, importId),
+    getImportRowsWithLivePreview(owner.userId, importId),
     listCategories(owner.userId),
     listAccounts(owner.userId),
     // Excludes THIS import — otherwise every import would report itself as its

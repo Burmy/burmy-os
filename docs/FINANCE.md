@@ -1341,3 +1341,51 @@ correction re-teaches it, exactly as an import-time override always has.
    own questions (`effectiveType`, `takesCategory`, `needsCategory`) and groups rows by what pressing
    Import will do: **Ready**, **Needs category**, **Not counted** (card payments and transfers),
    **Duplicate**, **Not importing**.
+
+### Round 2 (same day): remembered types, clean names, quieter tables
+
+Owner answers that shaped this: remember my type choices; a recurring transfer to someone the owner
+pays stays counted as spending; short clean merchant names, renamable and remembered; notes and type
+small and on demand.
+
+**Remembered type choices (`finance_rules`).** Picking Card payment or Transfer for a row by hand,
+on any screen and on the import screen, saves a rule: `field = 'description'`,
+`operator = 'starts_with'`, `value` = the description's stable prefix, `transaction_type`. The prefix
+is everything before the first per-transaction token: a confirmation code, `DES:`/`ID:`/`INDN:`, or
+a date (`rulePrefixFromDescription`). For example, "Online scheduled transfer to SAV 4412" from
+"…Confirmation# 20448772". Picking any other type for a row a rule matches deletes that rule, so the
+latest choice wins, as with categories. Rules apply **forward only**: no existing row is retyped
+when one is created.
+
+This is invariant 5's first permitted path, an explicit user rule. It exists only because the owner
+picked that type, and it matches an exact case-insensitive prefix of the bank's own text: no
+scoring, no keyword guess. At commit a rule ranks below the owner's pick on the import screen and a
+real counterpart match, and above the BoA card-payment pattern. It sets `type_source = 'rule'`,
+`review_status = 'auto'` and no category. A rule-typed leg stays linkable
+(`linkableCounterpartCondition`), and links only to a match of its own type. The table had been empty
+since M1; the shape above is the only one written or read (`db/finance/type-rules.ts`).
+
+**The import screen re-checks itself.** `getImportRowsWithLivePreview` recomputes every untouched
+row's preview on each load, in memory and never written back (`previewRowType`: linked counterpart,
+then the BoA pattern, then a rule). Uploading the checking statement before committing the card
+statement used to leave the checking-side payments at "Needs a category" until commit.
+
+**Short clean names (`displayMerchantName`, `server/finance/merchant-display.ts`).** Display only,
+never a key: "DD *DOORDASH PIZZAPLACE" → "DoorDash · Pizzaplace", "ONLINE SCHEDULED TRANSFER TO
+SAV 4412" → "Transfer to savings · 4412", "TACO BUENO 3273" → "Taco Bueno". It strips aggressively and
+changes case freely, because nothing reads its output except a person. `normalizeMerchant` still
+under-strips, because its output feeds `merchant_key`. A mixed-case input was typed by hand and is
+returned untouched.
+
+**Renaming names the merchant (migration `0022`, `finance_merchant_memory.display_name`).**
+Clicking a name and renaming it applies to every past and future transaction from that merchant. A
+blank rename goes back to the automatic name. The old inline editor overwrote the row's
+`normalized_merchant`, and `merchant_key` is derived from that column (`merchantKeyFrom`). So a
+renamed row silently moved to a different key, and a category later corrected on it taught merchant
+memory under a key no import ever produces. `normalized_merchant` is now never rewritten after import.
+A memory row holding only a name carries no category, and staging treats it as no suggestion.
+
+**Quieter tables.** Category and type pickers read as plain text until hovered. The import screen's
+type shows what "Automatic" resolves to ("Expense · auto"). Notes are a faint icon until one exists.
+The import status badge shows only the group name, with the reason as its hover title. Merchant names
+and bank text wrap to two lines instead of being cut off.

@@ -140,6 +140,13 @@ These are verified, not folklore. Do not "fix" them back.
   `Description,,Summary Amt.` — the summary block, not the transactions. Every subsequent row would be
   keyed by the wrong names and parse as garbage that still looks structurally valid. The header is
   LOCATED by scanning for required columns (`src/server/finance/parse/csv.ts`).
+- **Never rewrite `finance_transactions.normalized_merchant` after import.** `merchant_key` is not a
+  column; it is DERIVED from that one (`merchantKeyFrom`). The old inline merchant editor overwrote
+  it, which silently moved the row to a different key: a category corrected on a renamed row then
+  taught merchant memory under a key no future import produces. Renames go in
+  `finance_merchant_memory.display_name` (keyed by the unchanged key), and on-screen names come from
+  `withDisplayNames` / `displayMerchantName`, a display-only formatter that is free to strip
+  aggressively because nothing matches on its output.
 - **Merchant normalization must UNDER-strip, never over-strip.** Stripping too little costs one extra
   review card; stripping too much MERGES TWO DIFFERENT MERCHANTS and moves money between two visible
   grid rows. Hence: the location rule removes the state plus at most ONE city token, and bare trailing

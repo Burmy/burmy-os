@@ -723,6 +723,17 @@ export const financeMerchantMemory = pgTable(
       onDelete: 'cascade',
     }),
     transactionType: transactionTypeEnum('transaction_type'),
+    /**
+     * The name the owner gave this merchant (2026-11-30). Shown in place of
+     * the automatic short name everywhere the merchant appears, past and
+     * future. NULL = use the automatic name (`displayMerchantName`).
+     *
+     * Stored HERE, keyed by `merchant_key`, rather than by rewriting
+     * `finance_transactions.normalized_merchant` as the old inline editor did:
+     * `merchant_key` is derived from that column, so rewriting it moved the row
+     * to a different key and silently detached it from its own memory.
+     */
+    displayName: text('display_name'),
     confirmedCount: integer('confirmed_count').notNull().default(1),
     lastConfirmedAt: timestamp('last_confirmed_at', { withTimezone: true }).notNull().defaultNow(),
   },

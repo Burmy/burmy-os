@@ -182,7 +182,8 @@ test.describe('import', () => {
     const duplicateTab = page.getByRole('button', { name: `Duplicate, ${DEPOSIT_TRANSACTION_COUNT}` });
     await expect(duplicateTab).toBeVisible();
     await duplicateTab.click();
-    await expect(page.getByText('Duplicate — already imported').first()).toBeVisible();
+    // The badge shows the group name; the reason is its hover title.
+    await expect(page.getByTitle('Duplicate — already imported').first()).toBeVisible();
 
     const commitButton = page.getByRole('button', { name: /^Import \d+ transaction/ });
     await expect(commitButton).toHaveText('Import 0 transactions');
@@ -225,7 +226,9 @@ test.describe('import', () => {
     await page.getByRole('button', { name: 'Ready, 3', exact: true }).click();
     const larsensRow = page.getByRole('row', { name: /LARSEN'S/ });
     await expect(larsensRow.getByLabel(/^Category for/)).toHaveText('Dining');
-    await expect(larsensRow.getByText('Ready — auto-categorized')).toBeVisible();
+    // The badge shows the group name; the reason is its hover title.
+    await expect(larsensRow.getByText('Ready', { exact: true })).toBeVisible();
+    await expect(larsensRow.getByTitle('Ready — auto-categorized')).toBeVisible();
 
     await page.getByRole('button', { name: `Import ${DEPOSIT_TRANSACTION_COUNT} transactions` }).click();
     await expect(page.getByText('Import complete.')).toBeVisible();

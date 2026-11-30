@@ -21,6 +21,8 @@ import { defaultTransactionType, reviewStatusFor } from '@/server/finance/import
 import { merchantKeyFrom } from '@/server/finance/merchant';
 import { fromDb } from '@/server/finance/money';
 import { CategoryNotApplicableError, NotFoundError } from './errors';
+import { renameMerchant, withDisplayNames } from './merchant-memory';
+import { rememberTypeChoice } from './type-rules';
 
 export type TransactionType = (typeof financeTransactions.$inferSelect)['transactionType'];
 export type ReviewStatus = (typeof financeTransactions.$inferSelect)['reviewStatus'];
@@ -53,6 +55,8 @@ export interface ReviewTransaction {
   readonly reviewStatus: ReviewStatus;
   /** For the "linked to X — changing the type unlinks both" note. Null unless a counterpart-match is still live. */
   readonly counterpartAccountName: string | null;
+  /** The owner's name for the merchant, else the automatic short name — see `withDisplayNames`. */
+  readonly displayName: string;
 }
 
 const REVIEW_ROW_LIMIT = 500;
@@ -95,7 +99,7 @@ export async function listTransactionsForReview(
     .orderBy(desc(financeTransactions.transactionDate), asc(financeTransactions.id))
     .limit(REVIEW_ROW_LIMIT);
 
-  return rows;
+  return withDisplayNames(ownerId, rows);
 }
 
 /** The nav badge. A single `count(*)`, nothing else — see CLAUDE.md on keeping it that way. */
@@ -230,6 +234,12 @@ export async function updateTransactionType(
       })
       .where(and(eq(financeTransactions.id, transactionId), eq(financeTransactions.ownerId, ownerId)));
 
+    // A type picked by hand is remembered for this description, so the next
+    // import does not ask again (owner decision, 2026-11-30) — and picking
+    // something else drops the rule that had typed it. Forward-only: no
+    // other existing transaction is retyped.
+    await rememberTypeChoice(tx, ownerId, txn.originalDescription, transactionType);
+
     if (!txn.counterpartTransactionId) return;
 
     const [counterpart] = await tx
@@ -265,25 +275,36 @@ export async function updateTransactionType(
 }
 
 /**
- * Display-name correction, post-commit — the same edit `updateRowDecision()`
- * already allows pre-commit (`imports.ts`), now reachable on an already-
- * imported transaction too (round-2 UX pass). Never touches `dedupeKey`
- * (derived from `originalDescription`, not this) or merchant memory (keyed
- * on `merchantKey`, also derived from the raw description) — same
- * non-interaction the import-time version already established.
+ * Rename the MERCHANT this transaction belongs to — every past and future
+ * transaction from it shows the new name. Blank goes back to the automatic
+ * short name. (Owner decision, 2026-11-30: "your edit is remembered for that
+ * merchant".)
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * This used to overwrite `normalized_merchant` on the one row. That column is
+ * what `merchant_key` is derived from (`merchantKeyFrom`), so a rename quietly
+ * moved the row to a different key: its category correction would then teach
+ * merchant memory under a key no future import ever produces. The name now
+ * lives in `finance_merchant_memory.display_name` and `normalized_merchant`
+ * is never rewritten after import.
+ * ─────────────────────────────────────────────────────────────────────────────
  */
 export async function updateTransactionMerchant(
   ownerId: string,
   transactionId: string,
-  normalizedMerchant: string | null,
+  displayName: string | null,
 ): Promise<void> {
-  const rows = await getDb()
-    .update(financeTransactions)
-    .set({ normalizedMerchant, updatedAt: new Date() })
+  const [txn] = await getDb()
+    .select({
+      normalizedMerchant: financeTransactions.normalizedMerchant,
+      originalDescription: financeTransactions.originalDescription,
+    })
+    .from(financeTransactions)
     .where(and(eq(financeTransactions.id, transactionId), eq(financeTransactions.ownerId, ownerId)))
-    .returning({ id: financeTransactions.id });
+    .limit(1);
 
-  if (!rows[0]) throw new NotFoundError('Transaction');
+  if (!txn) throw new NotFoundError('Transaction');
+  await renameMerchant(ownerId, merchantKeyFrom(txn.normalizedMerchant ?? txn.originalDescription), displayName);
 }
 
 /** Free-text note, post-commit — same shape as `updateTransactionMerchant`. */
@@ -574,7 +595,12 @@ export interface LedgerTransaction {
    * category, so since 2026-11-30 it never appears there.
    */
   readonly counterpartAccountName: string | null;
+  /** What the screen shows as the merchant — the owner's name for it, else the automatic short name. See `withDisplayNames`. */
+  readonly displayName: string;
 }
+
+/** A ledger row as the column list returns it, before the display name is attached. */
+export type LedgerRow = Omit<LedgerTransaction, 'displayName'>;
 
 const ledgerSelection = {
   id: financeTransactions.id,
@@ -626,7 +652,7 @@ export async function listTransactionsLedger(
       .where(and(...conditions)),
   ]);
 
-  return { rows, totalCount: countRows[0]?.count ?? 0 };
+  return { rows: await withDisplayNames(ownerId, rows), totalCount: countRows[0]?.count ?? 0 };
 }
 
 export interface LedgerSummary {
@@ -735,7 +761,7 @@ export async function getLedgerSummary(ownerId: string, filters: LedgerFilters):
 export const LEDGER_EXPORT_ROW_LIMIT = 20_000;
 
 export interface LedgerExportResult {
-  readonly rows: LedgerTransaction[];
+  readonly rows: LedgerRow[];
   readonly exceedsLimit: boolean;
 }
 

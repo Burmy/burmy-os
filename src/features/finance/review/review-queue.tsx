@@ -21,12 +21,17 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { toast } from '@/components/ui/toast';
-import { CategoryPicker, TransactionAmount, TypePicker } from '@/components/finance/transaction-fields';
+import { CategoryPicker, MerchantCell, TransactionAmount, TypePicker } from '@/components/finance/transaction-fields';
 import { formatHumanDate } from '@/lib/format-date';
 import type { FinanceCategory } from '@/server/db/finance/categories';
 import type { ReviewTransaction } from '@/server/db/finance/transactions';
 import { type ManualTransactionType, needsCategory, takesCategory } from '@/server/finance/classify/manual';
-import { updateTransactionCategoryAction, updateTransactionTypeAction } from '../transactions/actions';
+import { displayMerchantName } from '@/server/finance/merchant-display';
+import {
+  updateTransactionCategoryAction,
+  updateTransactionMerchantAction,
+  updateTransactionTypeAction,
+} from '../transactions/actions';
 import { bulkUpdateCategoryAction } from './actions';
 
 /**
@@ -105,6 +110,21 @@ export function ReviewQueue({
         row.counterpartAccountName ? 'Updated — the linked transaction was unlinked and reset too' : 'Updated',
       );
       router.refresh();
+    });
+  }
+
+  /** Renames the merchant (remembered) — see `updateTransactionMerchant`. Blank goes back to the automatic name. */
+  function renameMerchant(row: ReviewTransaction, name: string): void {
+    if (name === row.displayName) return;
+    const sameMerchant = (r: ReviewTransaction): boolean => r.normalizedMerchant === row.normalizedMerchant;
+    setRows((prev) =>
+      prev.map((r) =>
+        sameMerchant(r) ? { ...r, displayName: name || displayMerchantName(r.normalizedMerchant, r.originalDescription) } : r,
+      ),
+    );
+    startTransition(async () => {
+      const result = await updateTransactionMerchantAction(row.id, name);
+      if (!result.ok) toast.error(result.error);
     });
   }
 
@@ -198,7 +218,7 @@ export function ReviewQueue({
             </TableHeader>
             <TableBody>
               {rows.map((row) => {
-                const rowName = row.normalizedMerchant ?? row.originalDescription;
+                const rowName = row.displayName || row.originalDescription;
                 return (
                   <TableRow key={row.id}>
                     <TableCell>
@@ -213,8 +233,12 @@ export function ReviewQueue({
                       {formatHumanDate(row.transactionDate)}
                     </TableCell>
                     <TableCell>
-                      <div className="font-medium">{row.normalizedMerchant}</div>
-                      <div className="text-muted-foreground text-xs">{row.originalDescription}</div>
+                      <MerchantCell
+                        displayName={row.displayName}
+                        rawText={row.originalDescription}
+                        onRename={(name) => renameMerchant(row, name)}
+                        ariaLabel={`Merchant for ${rowName}`}
+                      />
                     </TableCell>
                     <TableCell>
                       <TransactionAmount amountCents={row.amountCents} />

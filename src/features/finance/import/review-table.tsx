@@ -7,7 +7,6 @@ import { StatusBadge } from '@/components/ui/status-badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { FilterChip } from '@/components/ui/filter-chip';
-import { Input } from '@/components/ui/input';
 import {
   Table,
   TableBody,
@@ -17,7 +16,13 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { toast } from '@/components/ui/toast';
-import { CategoryPicker, TransactionAmount, TypePicker } from '@/components/finance/transaction-fields';
+import {
+  CategoryPicker,
+  MerchantCell,
+  NoteField,
+  TransactionAmount,
+  TypePicker,
+} from '@/components/finance/transaction-fields';
 import type { FinanceCategory } from '@/server/db/finance/categories';
 import type {
   CommitResult,
@@ -25,7 +30,8 @@ import type {
   ImportStatus,
   PriorFileUpload,
 } from '@/server/db/finance/imports';
-import type { ManualTransactionType } from '@/server/finance/classify/manual';
+import { TRANSACTION_TYPE_LABELS, type ManualTransactionType } from '@/server/finance/classify/manual';
+import { displayMerchantName } from '@/server/finance/merchant-display';
 import {
   commitImportAction,
   discardImportAction,
@@ -213,15 +219,32 @@ export function ImportReviewTable({
     });
   }
 
+  /**
+   * Renames the MERCHANT, not the row — every row here from the same merchant
+   * follows at once, and so will every future import (remembered server-side).
+   * A blank name goes back to the automatic one.
+   */
   function saveMerchant(rowId: string, value: string): void {
-    const previous = rows.find((row) => row.id === rowId)?.normalizedMerchant ?? null;
+    const subject = rows.find((row) => row.id === rowId);
+    if (!subject) return;
     const trimmed = value.trim();
-    if (trimmed === (previous ?? '')) return; // nothing actually changed — don't fire a needless save.
+    if (trimmed === subject.displayName) return;
+
+    const sameMerchant = (row: FinanceImportRowView): boolean => row.normalizedMerchant === subject.normalizedMerchant;
+    const previous = new Map(rows.filter(sameMerchant).map((row) => [row.id, row.displayName]));
+    setRows((prev) =>
+      prev.map((row) =>
+        sameMerchant(row)
+          ? { ...row, displayName: trimmed || displayMerchantName(row.normalizedMerchant, row.description ?? '') }
+          : row,
+      ),
+    );
+
     startTransition(async () => {
-      const outcome = await updateRowMerchantAction(importId, rowId, value);
+      const outcome = await updateRowMerchantAction(importId, rowId, trimmed);
       if (!outcome.ok) {
         toast.error(outcome.error);
-        patchRow(rowId, { normalizedMerchant: previous });
+        setRows((prev) => prev.map((row) => ({ ...row, displayName: previous.get(row.id) ?? row.displayName })));
       }
     });
   }
@@ -308,10 +331,10 @@ export function ImportReviewTable({
         <TableBody>
           {visible.map(({ row, bucket }) => {
             const failed = row.parseError !== null;
-            const rowName = row.normalizedMerchant ?? row.description ?? `row ${row.rowNumber}`;
-            // "Automatic" until the owner picks a type; the status badge says
-            // what Automatic currently resolves to (e.g. "Not counted — card
-            // payment"). A pick is an override, and picking Automatic undoes it.
+            const rowName = row.displayName || row.description || `row ${row.rowNumber}`;
+            // "Automatic" until the owner picks a type, SHOWN as what it
+            // resolves to ("Expense · auto"). A pick is an override, and
+            // picking the auto entry again undoes it.
             const typeValue = row.typeOverridden && row.suggestedType !== null ? row.suggestedType : AUTO_TYPE;
             const type = effectiveType(row);
 
@@ -329,23 +352,16 @@ export function ImportReviewTable({
                 <TableCell className="text-muted-foreground whitespace-nowrap">
                   {row.transactionDate ?? '—'}
                 </TableCell>
-                <TableCell className="w-64">
+                <TableCell>
                   {failed ? (
-                    <span className="text-destructive">{row.parseError}</span>
+                    <span className="text-destructive text-sm">{row.parseError}</span>
                   ) : (
-                    <div className="max-w-64 space-y-1">
-                      <Input
-                        defaultValue={row.normalizedMerchant ?? ''}
-                        aria-label={`Merchant for ${rowName}`}
-                        className="h-8"
-                        disabled={pending}
-                        onBlur={(event) => saveMerchant(row.id, event.target.value)}
-                      />
-                      {/* The raw statement text, so a categorization decision can be made from it directly. */}
-                      <div className="text-muted-foreground truncate text-xs" title={row.description ?? undefined}>
-                        {row.description}
-                      </div>
-                    </div>
+                    <MerchantCell
+                      displayName={row.displayName}
+                      rawText={row.description}
+                      onRename={(name) => saveMerchant(row.id, name)}
+                      ariaLabel={`Merchant for ${rowName}`}
+                    />
                   )}
                 </TableCell>
                 <TableCell>
@@ -356,7 +372,12 @@ export function ImportReviewTable({
                   )}
                 </TableCell>
                 <TableCell>
-                  <StatusBadge tone={BUCKET_TONE[bucket]}>{rowReason(row, bucket)}</StatusBadge>
+                  {/* The group name only; the full reason is a hover away. The
+                      detail it used to spell out ("— auto-categorized", "— card
+                      payment") is already in the Category and Type columns. */}
+                  <span title={rowReason(row, bucket)}>
+                    <StatusBadge tone={BUCKET_TONE[bucket]}>{BUCKET_LABELS[bucket]}</StatusBadge>
+                  </span>
                 </TableCell>
                 <TableCell>
                   <CategoryPicker
@@ -366,6 +387,7 @@ export function ImportReviewTable({
                     onChange={(categoryId) => setCategory(row.id, categoryId)}
                     ariaLabel={`Category for ${rowName}`}
                     needsCategory={bucket === 'attention'}
+                    showHint={false}
                     disabled={failed}
                   />
                 </TableCell>
@@ -375,17 +397,16 @@ export function ImportReviewTable({
                     onChange={(value) => setType(row.id, value)}
                     ariaLabel={`Type for ${rowName}`}
                     automaticValue={AUTO_TYPE}
+                    automaticLabel={type === null ? 'Automatic' : (TRANSACTION_TYPE_LABELS[type] ?? type)}
                     disabled={failed}
                   />
                 </TableCell>
-                <TableCell className="min-w-40">
-                  <Input
-                    defaultValue={row.reviewNote ?? ''}
-                    aria-label={`Note for ${rowName}`}
-                    placeholder="Optional"
-                    className="h-8"
-                    disabled={failed || pending}
-                    onBlur={(event) => saveNote(row.id, event.target.value)}
+                <TableCell>
+                  <NoteField
+                    value={row.reviewNote}
+                    onSave={(note) => saveNote(row.id, note)}
+                    ariaLabel={`Note for ${rowName}`}
+                    disabled={failed}
                   />
                 </TableCell>
               </TableRow>

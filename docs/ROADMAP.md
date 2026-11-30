@@ -1469,6 +1469,13 @@ An audit of the Finance screens, then an owner-approved cleanup. Full record: `d
   and card payments inconsistently with what commit does.
 - No migration. No production data was changed.
 
+**Round 2, same day** (details in `docs/FINANCE.md`, "Round 2"): remembered type choices in
+`finance_rules` (first use of that table), so a card payment or transfer typed once stays typed; the
+import screen re-checks untouched rows on every load; short clean merchant names, renamable and
+remembered per merchant (**migration `0022`**, additive: `finance_merchant_memory.display_name`);
+quieter tables (plain-text pickers, note icon, short status). `0022` must be applied to production
+BEFORE the code that reads it deploys.
+
 ## ▶ RESUME HERE
 
 **State as of 2026-10-18:** `feat/games-simplify` carries the Games simplification above, pushed and

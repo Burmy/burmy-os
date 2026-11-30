@@ -4,7 +4,6 @@ import { Columns3 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 
-import { InlineEditText } from '@/components/finance/inline-edit-text';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -42,7 +41,8 @@ import { formatHumanDate } from '@/lib/format-date';
 import { cn } from '@/lib/utils';
 import type { FinanceCategory } from '@/server/db/finance/categories';
 import type { DrillDownTransaction } from '@/server/db/finance/grid';
-import { CategoryPicker, TypePicker } from '@/components/finance/transaction-fields';
+import { CategoryPicker, MerchantCell, NoteField, TypePicker } from '@/components/finance/transaction-fields';
+import { displayMerchantName } from '@/server/finance/merchant-display';
 import { type ManualTransactionType, needsCategory, takesCategory } from '@/server/finance/classify/manual';
 import { MONTH_ABBREVIATIONS, type GridColumn, type GridRowTotals, type MonthlyGrid } from '@/server/finance/grid';
 import { cents, format } from '@/server/finance/money';
@@ -160,10 +160,22 @@ export function MonthlyGridTable({
     });
   }
 
+  /** Renames the merchant (remembered) — see `updateTransactionMerchant`. Blank goes back to the automatic name. */
   function saveMerchant(row: DrillDownTransaction, value: string): void {
     const trimmed = value.trim();
-    if (trimmed === (row.normalizedMerchant ?? '')) return;
-    patchTransaction(row.id, { normalizedMerchant: trimmed === '' ? null : trimmed });
+    if (trimmed === row.displayName) return;
+    setResult((prev) =>
+      prev
+        ? {
+            ...prev,
+            transactions: prev.transactions.map((t) =>
+              t.normalizedMerchant === row.normalizedMerchant
+                ? { ...t, displayName: trimmed || displayMerchantName(t.normalizedMerchant, t.originalDescription) }
+                : t,
+            ),
+          }
+        : prev,
+    );
 
     startEditTransition(async () => {
       const outcome = await updateTransactionMerchantAction(row.id, trimmed);
@@ -432,37 +444,28 @@ export function MonthlyGridTable({
                       <TableRow>
                         <TableHead>Date</TableHead>
                         <TableHead>Merchant</TableHead>
-                        <TableHead>Note</TableHead>
                         <TableHead>Category</TableHead>
                         <TableHead>Type</TableHead>
                         <TableHead className="text-right">Amount</TableHead>
+                        <TableHead>
+                          <span className="sr-only">Note</span>
+                        </TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {result.transactions.map((transaction) => {
-                        const rowName = transaction.normalizedMerchant ?? transaction.originalDescription;
+                        const rowName = transaction.displayName || transaction.originalDescription;
                         return (
                           <TableRow key={transaction.id}>
                             <TableCell className="text-muted-foreground whitespace-nowrap">
                               {formatHumanDate(transaction.transactionDate)}
                             </TableCell>
-                            <TableCell className="max-w-40">
-                              <InlineEditText
-                                value={transaction.normalizedMerchant ?? ''}
-                                onSave={(value) => saveMerchant(transaction, value)}
+                            <TableCell>
+                              <MerchantCell
+                                displayName={transaction.displayName}
+                                rawText={transaction.originalDescription}
+                                onRename={(value) => saveMerchant(transaction, value)}
                                 ariaLabel={`Merchant for ${rowName}`}
-                                placeholder="(no merchant)"
-                              />
-                              <div className="text-muted-foreground truncate text-xs" title={transaction.originalDescription}>
-                                {transaction.originalDescription}
-                              </div>
-                            </TableCell>
-                            <TableCell className="max-w-32">
-                              <InlineEditText
-                                value={transaction.notes ?? ''}
-                                onSave={(value) => saveNote(transaction, value)}
-                                ariaLabel={`Note for ${rowName}`}
-                                placeholder="Add note"
                               />
                             </TableCell>
                             <TableCell>
@@ -484,6 +487,13 @@ export function MonthlyGridTable({
                             </TableCell>
                             <TableCell className="tabular text-right whitespace-nowrap">
                               {money(dialog.flipSign ? -transaction.amountCents : transaction.amountCents)}
+                            </TableCell>
+                            <TableCell>
+                              <NoteField
+                                value={transaction.notes}
+                                onSave={(value) => saveNote(transaction, value)}
+                                ariaLabel={`Note for ${rowName}`}
+                              />
                             </TableCell>
                           </TableRow>
                         );

@@ -28,19 +28,25 @@ type Accounts = typeof import('@/server/db/finance/accounts');
 type Categories = typeof import('@/server/db/finance/categories');
 type Imports = typeof import('@/server/db/finance/imports');
 type MerchantMemory = typeof import('@/server/db/finance/merchant-memory');
+type Transactions = typeof import('@/server/db/finance/transactions');
+type TypeRules = typeof import('@/server/db/finance/type-rules');
 
 let accounts: Accounts;
 let categories: Categories;
 let imports: Imports;
 let merchantMemory: MerchantMemory;
+let transactions: Transactions;
+let typeRules: TypeRules;
 
 beforeAll(async () => {
   await harness();
-  [accounts, categories, imports, merchantMemory] = await Promise.all([
+  [accounts, categories, imports, merchantMemory, transactions, typeRules] = await Promise.all([
     import('@/server/db/finance/accounts'),
     import('@/server/db/finance/categories'),
     import('@/server/db/finance/imports'),
     import('@/server/db/finance/merchant-memory'),
+    import('@/server/db/finance/transactions'),
+    import('@/server/db/finance/type-rules'),
   ]);
 });
 
@@ -861,5 +867,167 @@ describe('2026-11-30 — a card payment commits without a category; "Automatic" 
     const checkingTxn = await getTransactionByDedupeKey('reset-checking-leg');
     expect(checkingTxn?.typeSource).toBe('counterpart_match');
     expect(checkingTxn?.counterpartTransactionId).not.toBeNull();
+  });
+});
+
+describe('remembered type choices (finance_rules), 2026-11-30', () => {
+  const firstMonth = 'Online scheduled transfer to SAV 4412 Confirmation# 11111111';
+  const nextMonth = 'Online scheduled transfer to SAV 4412 Confirmation# 22222222';
+
+  it('marking a row Transfer by hand remembers it, and the next import is typed by the rule', async () => {
+    const owner = await makeOwner('owner@burmy.test');
+    const checkingId = await makeAccountId(owner, 'checking', 'Checking');
+    const category = await categories.createCategory(owner, { name: 'Savings', slug: 'savings', kind: 'spending' });
+
+    const first = await stageRows(owner, checkingId, [
+      makeCandidateRow(1, { dedupeKey: 'sav-1', description: firstMonth, amountCents: 50000 }),
+    ]);
+    await imports.commitImport(owner, first);
+    const firstTxn = await getTransactionByDedupeKey('sav-1');
+    expect(firstTxn?.transactionType).toBe('expense');
+
+    await transactions.updateTransactionType(owner, firstTxn!.id, 'transfer');
+    const rules = await typeRules.listTypeRules(owner);
+    expect(rules.map((rule) => [rule.value, rule.transactionType])).toEqual([
+      ['Online scheduled transfer to SAV 4412', 'transfer'],
+    ]);
+
+    // Next month, carrying a category merchant memory suggested.
+    const second = await stageRows(owner, checkingId, [
+      makeCandidateRow(1, {
+        dedupeKey: 'sav-2',
+        description: nextMonth,
+        amountCents: 50000,
+        transactionDate: '2026-06-15',
+        suggestedCategoryId: category.id,
+        categorizationSource: 'merchant_memory',
+      }),
+    ]);
+    const result = await imports.commitImport(owner, second);
+
+    const txn = await getTransactionByDedupeKey('sav-2');
+    expect(txn?.transactionType).toBe('transfer');
+    expect(txn?.typeSource).toBe('rule');
+    expect(txn?.reviewStatus).toBe('auto');
+    expect(txn?.categoryId).toBeNull();
+    expect(result.autoClassifiedCount).toBe(1);
+  });
+
+  it('a type picked on the import screen is remembered at commit', async () => {
+    const owner = await makeOwner('owner@burmy.test');
+    const checkingId = await makeAccountId(owner, 'checking', 'Checking');
+
+    const staged = await stageRows(owner, checkingId, [
+      makeCandidateRow(1, { dedupeKey: 'picked', description: firstMonth, amountCents: 50000 }),
+    ]);
+    const [row] = await imports.getImportRows(owner, staged);
+    await imports.updateRowDecision(owner, staged, row!.id, { typeOverride: 'transfer' });
+    await imports.commitImport(owner, staged);
+
+    expect((await typeRules.listTypeRules(owner)).map((rule) => rule.value)).toEqual([
+      'Online scheduled transfer to SAV 4412',
+    ]);
+  });
+
+  it('correcting a rule-typed row to something else forgets the rule', async () => {
+    const owner = await makeOwner('owner@burmy.test');
+    const checkingId = await makeAccountId(owner, 'checking', 'Checking');
+
+    const first = await stageRows(owner, checkingId, [
+      makeCandidateRow(1, { dedupeKey: 'forget-1', description: firstMonth, amountCents: 50000 }),
+    ]);
+    await imports.commitImport(owner, first);
+    const txn = await getTransactionByDedupeKey('forget-1');
+    await transactions.updateTransactionType(owner, txn!.id, 'transfer');
+    expect(await typeRules.listTypeRules(owner)).toHaveLength(1);
+
+    await transactions.updateTransactionType(owner, txn!.id, 'expense');
+    expect(await typeRules.listTypeRules(owner)).toHaveLength(0);
+  });
+
+  it('a rule-typed leg still links when the other half of the payment arrives', async () => {
+    const owner = await makeOwner('owner@burmy.test');
+    const checkingId = await makeAccountId(owner, 'checking', 'Checking');
+    const cardId = await makeAccountId(owner, 'credit_card', 'Card');
+
+    // Teach the rule from an earlier month.
+    const earlier = await stageRows(owner, checkingId, [
+      makeCandidateRow(1, {
+        dedupeKey: 'rule-teacher',
+        description: 'Online Banking payment to CRD 9903 Confirmation# teach1',
+        amountCents: 1000,
+        transactionDate: '2026-04-10',
+      }),
+    ]);
+    await imports.commitImport(owner, earlier);
+    const teacher = await getTransactionByDedupeKey('rule-teacher');
+    await transactions.updateTransactionType(owner, teacher!.id, 'credit_card_payment');
+
+    const checking = await stageRows(owner, checkingId, [
+      makeCandidateRow(1, {
+        dedupeKey: 'rule-leg',
+        description: 'Online Banking payment to CRD 9903 Confirmation# ruled1',
+        amountCents: 2500,
+        transactionDate: '2026-05-14',
+      }),
+    ]);
+    await imports.commitImport(owner, checking);
+    const ruled = await getTransactionByDedupeKey('rule-leg');
+    expect(ruled?.typeSource).toBe('rule');
+    expect(ruled?.counterpartTransactionId).toBeNull();
+
+    const card = await stageRows(owner, cardId, [
+      makeCandidateRow(1, {
+        dedupeKey: 'card-half',
+        description: 'PAYMENT FROM CHK 2288 CONF#ruled1',
+        amountCents: -2500,
+        transactionDate: '2026-05-19',
+      }),
+    ]);
+    await imports.commitImport(owner, card);
+
+    const cardTxn = await getTransactionByDedupeKey('card-half');
+    const ruledAfter = await getTransactionByDedupeKey('rule-leg');
+    expect(cardTxn?.counterpartTransactionId).toBe(ruledAfter?.id);
+    expect(ruledAfter?.counterpartTransactionId).toBe(cardTxn?.id);
+    expect(ruledAfter?.typeSource).toBe('rule');
+  });
+});
+
+describe('the import review screen re-checks untouched rows on every load', () => {
+  it('a checking payment staged BEFORE its card half was imported shows as a card payment once it is', async () => {
+    const owner = await makeOwner('owner@burmy.test');
+    const checkingId = await makeAccountId(owner, 'checking', 'Checking');
+    const cardId = await makeAccountId(owner, 'credit_card', 'Card');
+
+    const checking = await stageRows(owner, checkingId, [
+      makeCandidateRow(1, {
+        dedupeKey: 'staged-first',
+        description: 'Online Banking payment to CRD 9903 Confirmation# livepreview',
+        amountCents: 2500,
+        transactionDate: '2026-05-14',
+      }),
+    ]);
+    expect((await imports.getImportRowsWithLivePreview(owner, checking))[0]?.suggestedType).toBeNull();
+
+    const card = await stageRows(owner, cardId, [
+      makeCandidateRow(1, {
+        dedupeKey: 'committed-second',
+        description: 'PAYMENT FROM CHK 2288 CONF#livepreview',
+        amountCents: -2500,
+        transactionDate: '2026-05-19',
+      }),
+    ]);
+    await imports.commitImport(owner, card);
+
+    const [row] = await imports.getImportRowsWithLivePreview(owner, checking);
+    expect(row?.suggestedType).toBe('credit_card_payment');
+  });
+
+  it('a name-only memory row does not count as a category suggestion', async () => {
+    const owner = await makeOwner('owner@burmy.test');
+    await merchantMemory.renameMerchant(owner, 'MERCHANT1', 'My Merchant');
+    const found = await merchantMemory.getMerchantMemoryForKeys(owner, ['MERCHANT1']);
+    expect(found.get('MERCHANT1')?.categoryId).toBeNull();
   });
 });

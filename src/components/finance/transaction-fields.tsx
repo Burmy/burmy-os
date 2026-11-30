@@ -7,6 +7,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { StickyNote } from 'lucide-react';
+import { useState } from 'react';
+
+import { InlineEditText } from '@/components/finance/inline-edit-text';
+import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import {
   MANUAL_TRANSACTION_TYPES,
@@ -64,6 +69,15 @@ export function TransactionAmount({
   );
 }
 
+/**
+ * A picker that reads as plain text until it is pointed at — the owner asked
+ * for the tables to be "simple and easy to look at" (2026-11-30), and a column
+ * of bordered boxes on every row is the opposite. The border appears on hover
+ * and focus, so it is still obviously a control.
+ */
+const QUIET_TRIGGER =
+  'border-transparent bg-transparent shadow-none hover:border-input focus-visible:border-input data-[state=open]:border-input dark:bg-transparent';
+
 export interface CategoryOption {
   readonly id: string;
   readonly name: string;
@@ -88,6 +102,7 @@ export function CategoryPicker({
   onChange,
   ariaLabel,
   needsCategory = false,
+  showHint = true,
   disabled = false,
 }: {
   readonly value: string | null;
@@ -96,6 +111,8 @@ export function CategoryPicker({
   readonly onChange: (categoryId: string | null) => void;
   readonly ariaLabel: string;
   readonly needsCategory?: boolean;
+  /** The "Needs a category" line under the picker. Off where a Status column already says it. */
+  readonly showHint?: boolean;
   readonly disabled?: boolean;
 }): React.ReactElement {
   if (!takesCategory(transactionType)) {
@@ -118,7 +135,11 @@ export function CategoryPicker({
       >
         <SelectTrigger
           aria-label={ariaLabel}
-          className={cn('h-8 w-40', needsCategory && 'border-amber-500 dark:border-amber-400')}
+          className={cn(
+            'h-8 w-40',
+            QUIET_TRIGGER,
+            needsCategory && 'border-amber-500 dark:border-amber-400',
+          )}
         >
           <SelectValue />
         </SelectTrigger>
@@ -135,7 +156,7 @@ export function CategoryPicker({
           ))}
         </SelectContent>
       </Select>
-      {needsCategory ? (
+      {needsCategory && showHint ? (
         <p className="text-xs text-amber-700 dark:text-amber-400">Needs a category</p>
       ) : null}
     </div>
@@ -147,15 +168,19 @@ export function CategoryPicker({
  * carrying a type outside that list (an old `fee` or `adjustment`) shows it as
  * a disabled current value rather than rendering a blank trigger.
  *
- * `automaticLabel` adds an "Automatic" choice — the import review screen only,
+ * `automaticValue` adds an "Automatic" choice — the import review screen only,
  * where a row's type is not decided until commit and picking a type by hand is
- * an override the owner must be able to take back.
+ * an override the owner must be able to take back. `automaticLabel` is what
+ * Automatic currently resolves to ("Expense", "Card payment"): the column shows
+ * the real type, marked "auto", instead of the word Automatic on every row,
+ * which said nothing.
  */
 export function TypePicker({
   value,
   onChange,
   ariaLabel,
   automaticValue,
+  automaticLabel = 'Automatic',
   disabled = false,
 }: {
   readonly value: string;
@@ -163,6 +188,8 @@ export function TypePicker({
   readonly ariaLabel: string;
   /** The sentinel the "Automatic" item carries, when that item is offered. */
   readonly automaticValue?: string;
+  /** What Automatic resolves to right now, e.g. "Expense". */
+  readonly automaticLabel?: string;
   readonly disabled?: boolean;
 }): React.ReactElement {
   const known =
@@ -170,12 +197,15 @@ export function TypePicker({
 
   return (
     <Select value={value} disabled={disabled} onValueChange={onChange}>
-      <SelectTrigger aria-label={ariaLabel} className="h-8 w-36">
+      <SelectTrigger aria-label={ariaLabel} className={cn('h-8 w-36', QUIET_TRIGGER)}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
         {automaticValue === undefined ? null : (
-          <SelectItem value={automaticValue}>Automatic</SelectItem>
+          <SelectItem value={automaticValue}>
+            {automaticLabel}
+            <span className="text-muted-foreground text-xs">auto</span>
+          </SelectItem>
         )}
         {known ? null : (
           <SelectItem value={value} disabled>
@@ -189,5 +219,103 @@ export function TypePicker({
         ))}
       </SelectContent>
     </Select>
+  );
+}
+
+/**
+ * The merchant: a short, clean name (click to rename it — remembered for the
+ * whole merchant), with the bank's own text underneath, small and grey.
+ *
+ * Both lines WRAP to at most two lines rather than cutting off: the owner
+ * could not read "ONLINE SCHEDULED TRANSFER TC" (2026-11-30). Renaming to an
+ * empty name goes back to the automatic one, so a bad rename is never stuck.
+ */
+export function MerchantCell({
+  displayName,
+  rawText,
+  onRename,
+  ariaLabel,
+}: {
+  readonly displayName: string;
+  readonly rawText: string | null;
+  readonly onRename: (name: string) => void;
+  readonly ariaLabel: string;
+}): React.ReactElement {
+  return (
+    // `whitespace-normal` overrides the table cell's `whitespace-nowrap`
+    // (shadcn's default), which otherwise wins over `line-clamp` and cut the
+    // bank text to one line mid-word.
+    <div className="max-w-64 min-w-40 whitespace-normal">
+      <InlineEditText
+        value={displayName}
+        onSave={onRename}
+        ariaLabel={ariaLabel}
+        placeholder="(no name)"
+        wrap
+      />
+      {rawText ? (
+        <div className="text-muted-foreground line-clamp-2 text-xs break-words" title={rawText}>
+          {rawText}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A note, out of the way until it exists: a faint icon on rows without one,
+ * the note itself (one short line) on rows with one. Clicking either opens a
+ * field; Enter or leaving the field saves, Escape cancels, and clearing the
+ * text removes the note.
+ */
+export function NoteField({
+  value,
+  onSave,
+  ariaLabel,
+  disabled = false,
+}: {
+  readonly value: string | null;
+  readonly onSave: (note: string) => void;
+  readonly ariaLabel: string;
+  readonly disabled?: boolean;
+}): React.ReactElement {
+  const [editing, setEditing] = useState(false);
+  const note = value ?? '';
+
+  if (editing) {
+    return (
+      <Input
+        defaultValue={note}
+        aria-label={ariaLabel}
+        autoFocus
+        className="h-8 w-48"
+        onBlur={(event) => {
+          setEditing(false);
+          const next = event.target.value.trim();
+          if (next !== note) onSave(next);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur();
+          if (event.key === 'Escape') setEditing(false);
+        }}
+      />
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      aria-label={note ? `${ariaLabel}: ${note}` : ariaLabel}
+      title={note || 'Add a note'}
+      disabled={disabled}
+      onClick={() => setEditing(true)}
+      className={cn(
+        'hover:bg-muted/50 flex max-w-48 items-center gap-1.5 rounded-md px-1 py-1 text-left text-xs',
+        note ? 'text-muted-foreground' : 'text-muted-foreground/50 hover:text-muted-foreground',
+      )}
+    >
+      <StickyNote className="size-3.5 shrink-0" aria-hidden />
+      {note ? <span className="truncate">{note}</span> : null}
+    </button>
   );
 }

@@ -23,12 +23,15 @@ export function InlineEditText({
   placeholder = '—',
   ariaLabel,
   className,
+  wrap = false,
 }: {
   readonly value: string;
   readonly onSave: (value: string) => void;
   readonly placeholder?: string;
   readonly ariaLabel: string;
   readonly className?: string;
+  /** Wrap to at most two lines instead of truncating to one — for a merchant name that must stay readable. */
+  readonly wrap?: boolean;
 }): React.ReactElement {
   const [editing, setEditing] = useState(false);
 
@@ -64,7 +67,8 @@ export function InlineEditText({
       onClick={() => setEditing(true)}
       title={value || undefined}
       className={cn(
-        'hover:bg-muted/50 -mx-1 block max-w-full truncate rounded-md px-1 py-1 text-left text-sm',
+        'hover:bg-muted/50 -mx-1 block max-w-full rounded-md px-1 py-1 text-left text-sm',
+        wrap ? 'line-clamp-2 break-words' : 'truncate',
         value ? '' : 'text-muted-foreground italic',
         className,
       )}

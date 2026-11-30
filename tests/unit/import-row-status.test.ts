@@ -23,6 +23,7 @@ function makeRow(overrides: Partial<FinanceImportRowView> = {}): FinanceImportRo
     typeOverridden: false,
     reviewNote: null,
     parseError: null,
+    displayName: 'Merchant 1',
     ...overrides,
   };
 }

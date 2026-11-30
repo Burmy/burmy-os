@@ -19,14 +19,15 @@ import {
   getCommittedCounts,
   getImportForOwner,
   getImportRows,
-  previewCounterpartType,
+  previewRowType,
+  renameImportRowMerchant,
   resetRowType,
   updateRowDecision,
   MAX_UPLOAD_BYTES,
 } from '@/server/db/finance/imports';
 import { getMerchantMemoryForKeys } from '@/server/db/finance/merchant-memory';
+import { listTypeRules } from '@/server/db/finance/type-rules';
 import { MANUAL_TRANSACTION_TYPES } from '@/server/finance/classify/manual';
-import { extractConfirmationToken } from '@/server/finance/classify/counterpart';
 import { DEDUPE_KEY_VERSION, dedupeKey } from '@/server/finance/dedupe';
 import { defaultAccountTypeFor } from '@/server/finance/import/account-type';
 import { parseBoaCardAddressHint, planStagedDecisions } from '@/server/finance/import/staging';
@@ -217,27 +218,21 @@ export async function uploadStatementAction(formData: FormData): Promise<UploadR
       decision: decision?.decision ?? 'exclude',
       duplicateOfTransactionId: decision?.duplicateOfTransactionId ?? null,
       suggestedCategoryId: remembered?.categoryId ?? null,
-      categorizationSource: remembered ? ('merchant_memory' as const) : null,
+      // A memory row can hold only a NAME the owner gave the merchant
+      // (`display_name`), with no category — that suggests nothing.
+      categorizationSource: remembered?.categoryId ? ('merchant_memory' as const) : null,
     };
   });
 
-  // Staging-time PREVIEW only (item 2) — `commitImport()` re-derives this for
-  // real and is authoritative. Only rows carrying BoA's confirmation token
-  // are worth the extra query; that's the small minority (transfers/card
-  // payments) on a typical monthly statement.
+  // Staging-time PREVIEW only — `commitImport()` re-derives this for real and
+  // is authoritative, and the review screen recomputes it on every load
+  // (`getImportRowsWithLivePreview`). `previewRowType` only queries for rows
+  // carrying BoA's confirmation token; a remembered rule is an in-memory match.
+  const typeRules = await listTypeRules(owner.userId);
   const typedRows: StageRowInput[] = await Promise.all(
     decidedRows.map(async (row) => {
-      if (row.description === null || !extractConfirmationToken(row.description)) return row;
-
-      const suggestedType = await previewCounterpartType(
-        owner.userId,
-        accountId,
-        account.type,
-        row.description,
-        row.transactionDate!,
-        row.amountCents!,
-      );
-      return { ...row, suggestedType };
+      const suggestedType = await previewRowType(owner.userId, accountId, account.type, row, typeRules);
+      return suggestedType === null ? row : { ...row, suggestedType };
     }),
   );
 
@@ -319,18 +314,24 @@ export async function updateRowCategoryAction(
   return ok();
 }
 
-/** Display-name correction only — see `RowDecisionUpdate.normalizedMerchant`'s own doc comment. */
+/** Renames the row's MERCHANT (remembered) — see `renameImportRowMerchant`. */
 export async function updateRowMerchantAction(
   importId: string,
   rowId: string,
-  normalizedMerchant: string,
+  displayName: string,
 ): Promise<ActionResult> {
   const owner = await requireOwner();
 
   try {
-    await updateRowDecision(owner.userId, importIdSchema.parse(importId), rowIdSchema.parse(rowId), {
-      normalizedMerchant: z.string().max(200).parse(normalizedMerchant),
-    });
+    // Names the MERCHANT, remembered for every past and future row from it —
+    // see `renameImportRowMerchant`. Blank returns to the automatic name.
+    const name = z.string().max(200).parse(displayName).trim();
+    await renameImportRowMerchant(
+      owner.userId,
+      importIdSchema.parse(importId),
+      rowIdSchema.parse(rowId),
+      name === '' ? null : name,
+    );
   } catch (error) {
     return toResult(error);
   }

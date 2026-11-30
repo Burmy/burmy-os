@@ -1,0 +1,1 @@
+ALTER TABLE "finance_merchant_memory" ADD COLUMN "display_name" text;

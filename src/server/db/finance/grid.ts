@@ -13,6 +13,7 @@ import { and, asc, desc, eq, gte, inArray, lt, lte, ne, sql } from 'drizzle-orm'
 
 import { getDb } from '@/server/db';
 import { financeAccounts, financeCategories, financeTransactions } from '@/server/db/schema';
+import { withDisplayNames } from './merchant-memory';
 import { monthRange, type AccountCoverage } from '@/server/finance/dashboard';
 import type { GridAggregateRow } from '@/server/finance/grid';
 
@@ -93,6 +94,8 @@ export interface DrillDownTransaction {
   readonly categoryName: string | null;
   readonly transactionType: string;
   readonly notes: string | null;
+  /** The owner's name for the merchant, else the automatic short name — see `withDisplayNames`. */
+  readonly displayName: string;
 }
 
 /**
@@ -134,7 +137,7 @@ export async function getCellTransactions(
     .orderBy(asc(financeTransactions.transactionDate))
     .limit(500);
 
-  return rows;
+  return withDisplayNames(ownerId, rows);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
