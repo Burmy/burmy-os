@@ -7,7 +7,7 @@ import { BOA_CARD_PAYMENT_RECEIVED_PATTERN } from '@/server/finance/adapters/boa
  * arbitrary already-stored account rows, which could in principle carry any
  * value the database enum allows, so it is typed against the wider set.
  */
-type AccountType = 'checking' | 'savings' | 'credit_card' | 'brokerage' | 'cash';
+type AccountType = 'checking' | 'savings' | 'credit_card' | 'brokerage' | 'cash' | 'property' | 'loan';
 
 /**
  * Counterpart matching — ONE narrow mechanism, for transfers and credit-card

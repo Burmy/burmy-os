@@ -9,6 +9,13 @@ import { FilterChip } from '@/components/ui/filter-chip';
 import { FilterSelect } from '@/components/ui/filter-select';
 import { Input } from '@/components/ui/input';
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
   Table,
   TableBody,
   TableCell,
@@ -45,6 +52,7 @@ import {
 import { displayMerchantName } from '@/server/finance/merchant-display';
 import { MerchantRuleDialog } from './merchant-rule-dialog';
 import {
+  bulkUpdateCategoryAction,
   previewMerchantRuleAction,
   updateTransactionCategoryAction,
   updateTransactionMerchantAction,
@@ -64,7 +72,7 @@ const STATUS_CHIPS = [
   ['needs_review', 'Needs category'],
 ] as const;
 
-/** Archived categories stay listed here — unlike Review's picker — so a historical row still reads. */
+/** Archived categories stay listed here so a historical row still reads. */
 function categoryLabel(category: FinanceCategory): string {
   return category.archivedAt ? `${category.name} (archived)` : category.name;
 }
@@ -101,14 +109,47 @@ export function TransactionsTable({
   const [searchDraft, setSearchDraft] = useState(filters.search ?? '');
   /** The pending "apply to this merchant's other transactions?" offer, or null. */
   const [rulePreview, setRulePreview] = useState<{ readonly preview: MerchantRulePreview; readonly categoryId: string } | null>(null);
-  const [, startTransition] = useTransition();
+  const [bulkPending, startTransition] = useTransition();
+  /** Ticked rows, for bulk category assignment (moved here from Review, 2026-11-30). */
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [bulkCategoryId, setBulkCategoryId] = useState('');
 
   // A filter change or `router.refresh()` after an edit delivers a NEW
-  // `page.rows` reference here — see review-queue.tsx for why this runs
-  // during render rather than a `useEffect`.
+  // `page.rows` reference here. This runs during render, not in a
+  // `useEffect` — React's pattern for adjusting state when a prop changes
+  // (CLAUDE.md, "react-hooks/set-state-in-effect").
   if (page.rows !== syncedFrom) {
     setSyncedFrom(page.rows);
     setRows(page.rows);
+    setSelected(new Set());
+  }
+
+  /** Only rows that take a category can be bulk-assigned one. */
+  const selectable = rows.filter((row) => takesCategory(row.transactionType));
+
+  function toggleSelected(id: string, checked: boolean): void {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  function applyBulk(): void {
+    if (!bulkCategoryId || selected.size === 0) return;
+    const ids = [...selected];
+    startTransition(async () => {
+      const result = await bulkUpdateCategoryAction(ids, bulkCategoryId);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success(`${result.updatedCount} transaction${result.updatedCount === 1 ? '' : 's'} updated`);
+      setSelected(new Set());
+      setBulkCategoryId('');
+      router.refresh();
+    });
   }
 
   function setFilter(key: string, value: string | undefined): void {
@@ -327,9 +368,46 @@ export function TransactionsTable({
         <EmptyState>No transactions match this filter.</EmptyState>
       ) : (
         <>
+          {selected.size > 0 ? (
+            <div className="bg-muted/50 flex flex-wrap items-center gap-2 rounded-md p-3 text-sm">
+              <span>{selected.size} selected</span>
+              <Select value={bulkCategoryId} onValueChange={setBulkCategoryId}>
+                <SelectTrigger aria-label="Category for selected transactions" className="h-8 w-48">
+                  <SelectValue placeholder="Choose a category" />
+                </SelectTrigger>
+                <SelectContent>
+                  {categories
+                    .filter((category) => category.archivedAt === null)
+                    .map((category) => (
+                      <SelectItem key={category.id} value={category.id}>
+                        {category.name}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+              <Button size="sm" disabled={!bulkCategoryId || bulkPending} onClick={applyBulk}>
+                Set category for {selected.size}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+                Clear
+              </Button>
+            </div>
+          ) : null}
+
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-8">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all"
+                    disabled={selectable.length === 0}
+                    checked={selectable.length > 0 && selected.size === selectable.length}
+                    onChange={(event) =>
+                      setSelected(event.target.checked ? new Set(selectable.map((row) => row.id)) : new Set())
+                    }
+                  />
+                </TableHead>
                 <TableHead>Date</TableHead>
                 <TableHead>Merchant</TableHead>
                 <TableHead className="text-right">Amount</TableHead>
@@ -345,6 +423,16 @@ export function TransactionsTable({
                 const rowName = row.displayName || row.originalDescription;
                 return (
                   <TableRow key={row.id}>
+                    <TableCell>
+                      {takesCategory(row.transactionType) ? (
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${rowName}`}
+                          checked={selected.has(row.id)}
+                          onChange={(event) => toggleSelected(row.id, event.target.checked)}
+                        />
+                      ) : null}
+                    </TableCell>
                     <TableCell className="text-muted-foreground whitespace-nowrap">
                       {formatHumanDate(row.transactionDate)}
                     </TableCell>

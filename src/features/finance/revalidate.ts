@@ -38,5 +38,4 @@ import { revalidatePath } from 'next/cache';
 export function revalidateTransactionSurfaces(): void {
   revalidatePath('/finance/transactions');
   revalidatePath('/finance/monthly');
-  revalidatePath('/finance/review');
 }

@@ -1476,6 +1476,18 @@ remembered per merchant (**migration `0022`**, additive: `finance_merchant_memor
 quieter tables (plain-text pickers, note icon, short status). `0022` must be applied to production
 BEFORE the code that reads it deploys.
 
+**Round 3, same day:** Review folded into Transactions (the "Needs category" filter, with bulk
+assign; `/finance/review` redirects); "Moved to savings" replaces Savings rate on the dashboard
+cards; a new **Recurring** tab with subscriptions, bills and a 30-day calendar, detected from history;
+dashboard lists use display names. No migration.
+
+**Net worth, same day:** a **Net worth** tab built on `finance_balance_snapshots`, used for the first
+time. Checking's balance is read from each committed statement's stated closing balance; every
+other account (card, savings, investments, house, car, mortgage) is typed monthly. **Migration
+`0023`** (additive: account types `property` and `loan`, plus the statement's closing balance and
+date on `finance_imports`) must be applied to production before the code deploys. See
+`docs/FINANCE.md`, "Net worth".
+
 ## ▶ RESUME HERE
 
 **State as of 2026-10-18:** `feat/games-simplify` carries the Games simplification above, pushed and

@@ -15,7 +15,7 @@ import {
 } from '@/server/db/finance/transactions';
 import { MANUAL_TRANSACTION_TYPES } from '@/server/finance/classify/manual';
 import { revalidateTransactionSurfaces } from '../revalidate';
-import { type ActionResult, fail, ok } from './action-result';
+import { type ActionResult, type BulkActionResult, fail, ok } from './action-result';
 
 /**
  * Server Actions for inline transaction editing. Every one begins with
@@ -196,5 +196,31 @@ export async function applyMerchantRuleAction(
   } catch (error) {
     const result = toResult(error);
     return { ok: false, error: result.ok ? 'Could not apply that rule.' : result.error };
+  }
+}
+
+/**
+ * Bulk category assignment for the rows the owner ticked — moved here from the
+ * retired Review page (2026-11-30), whose to-do list is now the Transactions
+ * "Needs category" filter.
+ *
+ * Always remembers the merchants, like every hand-picked category. A transfer
+ * or card payment in the selection is skipped, not filed; the returned count
+ * says how many really changed.
+ */
+export async function bulkUpdateCategoryAction(
+  transactionIds: readonly string[],
+  categoryId: string,
+): Promise<BulkActionResult> {
+  const owner = await requireOwner();
+
+  try {
+    const ids = z.array(transactionIdSchema).min(1).max(1000).parse(transactionIds);
+    const updatedCount = await bulkUpdateCategory(owner.userId, ids, categoryIdSchema.parse(categoryId), true);
+    revalidateTransactionSurfaces();
+    return { ok: true, updatedCount };
+  } catch (error) {
+    if (error instanceof NotFoundError) return { ok: false, error: error.message };
+    throw error;
   }
 }

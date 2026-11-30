@@ -127,22 +127,21 @@ test.describe('app shell', () => {
     expect(theme?.domain).toBe('localhost');
   });
 
-  test('navigates between Monthly, Transactions, and Review via the Finance SubNav', async ({ page }) => {
+  test('navigates between Monthly, Transactions, and Recurring via the Finance SubNav', async ({ page }) => {
     await signIntoApp(page);
 
-    // Fixes a real discoverability gap: before this pass, Review was reachable
-    // only via a conditional banner that disappeared once nothing needed
-    // review, and Transactions only via a toolbar button. Both are now
-    // always-visible tabs.
+    // Three always-visible tabs since 2026-11-30: Review was folded into
+    // Transactions' "Needs category" filter, and Recurring was added.
     await expect(page.getByRole('navigation', { name: 'Section' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Review', exact: true })).toHaveCount(0);
 
     await page.getByRole('link', { name: 'Transactions', exact: true }).click();
     await expect(page).toHaveURL(/\/finance\/transactions$/);
     await expect(page.getByRole('heading', { name: 'Transactions' })).toBeVisible();
 
-    await page.getByRole('link', { name: 'Review', exact: false }).click();
-    await expect(page).toHaveURL(/\/finance\/review$/);
-    await expect(page.getByRole('heading', { name: 'Review' })).toBeVisible();
+    await page.getByRole('link', { name: 'Recurring', exact: true }).click();
+    await expect(page).toHaveURL(/\/finance\/recurring$/);
+    await expect(page.getByRole('heading', { name: 'Recurring' })).toBeVisible();
 
     await page.getByRole('link', { name: 'Monthly' }).click();
     await expect(page).toHaveURL(/\/finance\/monthly$/);

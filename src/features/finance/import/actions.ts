@@ -242,6 +242,16 @@ export async function uploadStatementAction(formData: FormData): Promise<UploadR
     fileSha256,
     adapter: format.adapter,
     rows: [...typedRows, ...failureRows].sort((a, b) => a.rowNumber - b.rowNumber),
+    // The statement's own closing balance, for net worth — recorded as a
+    // balance snapshot only if this import is committed (`commitImport`).
+    ...(parsed.result.summary?.endingDate
+      ? {
+          statementEnding: {
+            balanceCents: parsed.result.summary.endingBalance,
+            date: parsed.result.summary.endingDate,
+          },
+        }
+      : {}),
   });
 
   revalidatePath('/finance/import');

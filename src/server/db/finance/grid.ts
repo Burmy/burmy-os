@@ -308,6 +308,8 @@ export interface TopExpenseRow {
   readonly originalDescription: string;
   readonly categoryName: string | null;
   readonly amountCents: number;
+  /** The owner's name for the merchant, else the automatic short name. */
+  readonly displayName: string;
 }
 
 /**
@@ -346,7 +348,7 @@ export async function getTopExpensesForMonth(
     .orderBy(desc(financeTransactions.amountCents))
     .limit(limit);
 
-  return rows;
+  return withDisplayNames(ownerId, rows);
 }
 
 /**
@@ -429,5 +431,59 @@ export async function getLargestIncomeForMonth(
     .orderBy(asc(financeTransactions.amountCents))
     .limit(1);
 
-  return row ?? null;
+  if (!row) return null;
+  const [named] = await withDisplayNames(ownerId, [row]);
+  return named ?? null;
+}
+
+export interface MovedToSavings {
+  /** Net cents moved out, per month of the year (1–12). Absent month = nothing moved. */
+  readonly byMonth: ReadonlyMap<number, number>;
+  /** The same, for the whole year — summed by Postgres, not by adding the map up. */
+  readonly yearCents: number;
+}
+
+/**
+ * Money the owner moved to their own savings, per month (owner request,
+ * 2026-11-30: "Show 'Saved' on the dashboard").
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * The NET of every `transfer` row: out is positive, money brought back is
+ * negative (Burmy's sign convention). Both legs of a transfer between two
+ * accounts Burmy imports cancel to zero, so what remains is exactly the money
+ * that LEFT for an account Burmy does not import — the owner's savings.
+ *
+ * Card payments are not transfers here (`credit_card_payment`), and they must
+ * not be: paying the card is not saving. Same review-status filter as every
+ * other dashboard number, so a row waiting on a decision is not counted.
+ *
+ * This changes no other figure. A transfer was never an expense, so "Net"
+ * already includes this money; the card shows how much of Net was put away.
+ * ─────────────────────────────────────────────────────────────────────────────
+ */
+export async function getMovedToSavings(ownerId: string, year: number): Promise<MovedToSavings> {
+  const conditions = [
+    eq(financeTransactions.ownerId, ownerId),
+    eq(financeTransactions.transactionType, 'transfer'),
+    inArray(financeTransactions.reviewStatus, ['confirmed', 'auto']),
+    gte(financeTransactions.transactionDate, `${year}-01-01`),
+    lt(financeTransactions.transactionDate, `${year + 1}-01-01`),
+  ];
+
+  const [rows, [total]] = await Promise.all([
+    getDb()
+      .select({
+        month: sql<number>`extract(month from ${financeTransactions.transactionDate})::int`,
+        cents: sql<number>`sum(${financeTransactions.amountCents})::int`,
+      })
+      .from(financeTransactions)
+      .where(and(...conditions))
+      .groupBy(sql`extract(month from ${financeTransactions.transactionDate})`),
+    getDb()
+      .select({ cents: sql<number>`coalesce(sum(${financeTransactions.amountCents}), 0)::int` })
+      .from(financeTransactions)
+      .where(and(...conditions)),
+  ]);
+
+  return { byMonth: new Map(rows.map((row) => [row.month, row.cents])), yearCents: total?.cents ?? 0 };
 }

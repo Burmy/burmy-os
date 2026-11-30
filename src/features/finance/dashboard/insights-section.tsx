@@ -65,7 +65,7 @@ export function InsightsSection({
         key="largest-expense"
         label="Largest expense"
         value={format(cents(largestExpense.amountCents))}
-        hint={largestExpense.normalizedMerchant ?? largestExpense.originalDescription}
+        hint={largestExpense.displayName}
       />,
     );
   }
@@ -79,7 +79,7 @@ export function InsightsSection({
         // `formatInflow` is the right call exactly here (never on a summed,
         // already-flipped figure — see CLAUDE.md).
         value={formatInflow(cents(largestIncome.amountCents), { signed: true })}
-        hint={largestIncome.normalizedMerchant ?? largestIncome.originalDescription}
+        hint={largestIncome.displayName}
       />,
     );
   }

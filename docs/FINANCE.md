@@ -336,6 +336,39 @@ everything else in the model, which is flow.
 **Never derived from transfer flows.** Once interest or market movement is involved, a derived balance
 drifts from reality permanently and silently.
 
+### Net worth (built 2026-11-30)
+
+The **Net worth** tab is built on `finance_balance_snapshots` (one row per account per date). Rows
+come from exactly two places:
+
+1. **A committed checking statement's own closing balance.** The BoA deposit export states
+   "Ending balance as of MM/DD/YYYY". `readSummary` now keeps that date (`StatementSummary
+   .endingDate`). Upload stores the balance and date on `finance_imports` (migration `0023`, because
+   the raw file is deleted at parse), and `commitImport` writes the snapshot with note
+   `STATEMENT_BALANCE_NOTE`. A discarded import records nothing. The card export states no balance,
+   so the card is typed.
+2. **The owner typing balances** for a date on the Net worth tab. A blank field leaves the last
+   balance in place.
+
+**Account types.** Balance-only accounts (savings, investments, house, car, mortgage, other loans)
+are ordinary `finance_accounts` rows. Migration `0023` added the types `property` and `loan`
+(`BALANCE_ACCOUNT_KINDS` maps the owner's choice to a type). Statements are never routed to them:
+upload resolves only to the checking or card account (`resolveHiddenAccount`), and an account with no
+transactions never affects statement coverage, because that query is an inner join.
+
+**Arithmetic (`server/finance/net-worth.ts`, pure, via `money.ts`).** A snapshot holds the balance as
+the institution shows it: money held for an asset, money **owed** for a debt (`credit_card`, `loan`),
+both positive. Net worth = assets − debts. This is not the transaction sign convention, because a
+balance is a state, not a movement. Each month-end figure uses every account's latest snapshot on or
+before that day (carry-forward), so a house valued once keeps counting. "Change in {month}" compares
+the newest month with any recorded balance against the month before it. The old `cash` history
+account is left out.
+
+**What is deliberately not built.** Nothing is fetched from Fidelity or any institution (invariant
+3). Market-price lookups for holdings were offered and declined in favour of typing the monthly total.
+No free API gives a reliable home value, so the house is an estimate typed now and then, with its
+as-of date shown.
+
 ---
 
 ## Bank of America adapter findings
@@ -1389,3 +1422,44 @@ A memory row holding only a name carries no category, and staging treats it as n
 type shows what "Automatic" resolves to ("Expense · auto"). Notes are a faint icon until one exists.
 The import status badge shows only the group name, with the reason as its hover title. Merchant names
 and bank text wrap to two lines instead of being cut off.
+
+### Round 3 (same day): Review folded in, Moved to savings, Recurring
+
+Owner answers: the car payoff stays ordinary spending; show money moved to savings; add a list of
+recurring charges with a bills calendar; fold Review into Transactions. Declined: budgets,
+year-over-year, partial-month chart styling, and the day-to-day tools (rules screen, account filter,
+splits, reimbursements). Net worth is next, as its own piece.
+
+**Review is gone; its worklist is Transactions' "Needs category" filter.** That filter gained
+Review's bulk assignment: tick rows, choose a category, "Set category for N". Only rows that take a
+category can be ticked. The Transactions tab carries the count badge. `/finance/review` redirects
+to `/finance/transactions?status=needs_review`, so old links and bookmarks still work. This is also
+what fixed notes "not showing on Review": Review never had a Note column, while Transactions does.
+
+**Moved to savings (`getMovedToSavings`)** replaces Savings rate on the month and year cards. It
+is the NET of every `transfer` in the period: out positive, money brought back negative, same
+review-status filter as every other dashboard figure. Both legs of a transfer between two imported
+accounts cancel, so what remains is money that left for an account Burmy does not import. Card
+payments are not transfers and are not counted. Nothing else changed: a transfer was never an
+expense, so Net already included this money. The card shows how much of Net was actually put away.
+Savings rate is still computed (`YtdSummary`), just not shown.
+
+**Recurring tab (`server/finance/recurring.ts`, pure).** Subscriptions and bills found in the last
+400 days of `expense` rows, grouped by merchant key:
+- **Monthly:** at least 3 charges in at least 3 different months, a median gap of 25–35 days, and
+  at most one extra charge beyond one per month.
+- **Yearly:** at least 2 charges with a median gap of 350–380 days.
+- **Steady amount:** every charge within ±25% of the median, so a price rise or a drifting utility
+  bill stays one series.
+- **Several subscriptions from one merchant** (two App Store amounts): when the merchant as a whole
+  is not steady, each exact amount is tried as its own series.
+
+"Stopped" means no charge by the due date plus a grace period (15 days monthly, 45 yearly), measured
+from the newest date in the ledger rather than today, for the same reason as `partitionCoverage`.
+The monthly total goes through `money.ts`, with a yearly amount spread by `allocateEvenly`. "Next 30
+days" is the bills calendar, built from the same series. The whole tab is read-only description of
+charges that already happened: it classifies nothing and hides nothing, so a wrong guess costs a line
+of the list, never a total.
+
+**Dashboard names.** "Largest expenses" and the Largest expense / Largest income insights now use the
+same display names as every other screen, instead of the raw bank text.

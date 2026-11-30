@@ -1,29 +1,18 @@
-import type { Metadata } from 'next';
+import { redirect } from 'next/navigation';
 
-import { ReviewQueue } from '@/features/finance/review/review-queue';
 import { requireOwner } from '@/server/auth/owner';
-import { listCategories } from '@/server/db/finance/categories';
-import { listTransactionsForReview } from '@/server/db/finance/transactions';
-
-export const metadata: Metadata = { title: 'Review — Burmy' };
 
 /**
- * The worklist: every transaction that needs a category, and nothing else (see
- * `ReviewQueue`). No search params — it used to take status/category/type
- * filters, which made it a second copy of the Transactions ledger. An old link
- * carrying them still loads; they are simply ignored.
+ * Review was folded into Transactions on 2026-11-30, at the owner's request:
+ * its whole content — the transactions that need a category — is Transactions'
+ * "Needs category" filter, which gained Review's bulk assignment. An old link
+ * or bookmark lands on that filter instead of a 404.
+ *
+ * `requireOwner()` first anyway: every page under `(private)` refuses an
+ * unauthenticated request itself (CLAUDE.md), and a redirect that told an
+ * anonymous visitor where the ledger lives would be a small leak for no gain.
  */
-export default async function ReviewPage(): Promise<React.ReactElement> {
-  const owner = await requireOwner();
-
-  const [transactions, categories] = await Promise.all([
-    listTransactionsForReview(owner.userId, { status: 'needs_review' }),
-    listCategories(owner.userId),
-  ]);
-
-  return (
-    <div className="space-y-8">
-      <ReviewQueue transactions={transactions} categories={categories} />
-    </div>
-  );
+export default async function ReviewRedirect(): Promise<never> {
+  await requireOwner();
+  redirect('/finance/transactions?status=needs_review');
 }

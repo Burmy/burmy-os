@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 
-import { formatPercent } from '@/components/finance/format-percent';
 import { FilterBar, FilterField } from '@/components/ui/filter-bar';
 import { PageHeader } from '@/components/ui/page-header';
 import { SegmentedToggle } from '@/components/ui/segmented-toggle';
@@ -68,7 +67,8 @@ export interface FinanceDashboardProps {
   readonly comparison: MonthComparison | null;
   /** The same three metrics against a trailing 12-month average — see `compareToBaseline`. */
   readonly baseline: MonthComparison | null;
-  readonly savingsRatePercent: number | null;
+  /** Net transfers to the owner's own accounts this month — see `getMovedToSavings`. */
+  readonly movedToSavingsCents: number;
   readonly avgDailySpendingCents: number;
   readonly avgTransactionCents: number | null;
   /** Days of the month with any spending, out of the month's days (2026-10-19). */
@@ -90,6 +90,8 @@ export interface FinanceDashboardProps {
   };
   readonly ytd: {
     readonly summary: YtdSummary;
+    /** Net transfers to the owner's own accounts for the year so far. */
+    readonly movedToSavingsCents: number;
     /** Outflow transactions across the months counted, for the year view's own card (2026-10-19). */
     readonly expenseTransactionCount: number;
     readonly trend: readonly TrendPoint[];
@@ -126,7 +128,7 @@ export function FinanceDashboard({
   summary,
   comparison,
   baseline,
-  savingsRatePercent,
+  movedToSavingsCents,
   avgDailySpendingCents,
   avgTransactionCents,
   spendingDays,
@@ -193,7 +195,7 @@ export function FinanceDashboard({
             comparison={comparison}
             baseline={baseline}
             previousMonthLabel={previousMonthLabel}
-            savingsRatePercent={savingsRatePercent}
+            movedToSavingsCents={movedToSavingsCents}
             avgDailySpendingCents={avgDailySpendingCents}
             spendingDays={spendingDays}
             expenseTransactionCount={expenseTransactionCount}
@@ -263,13 +265,9 @@ export function FinanceDashboard({
               value={format(cents(Math.round(ytd.summary.averageMonthlyExpenseCents)))}
             />
             <StatCard
-              label={isCompletedYear ? 'Savings rate' : 'YTD savings rate'}
-              value={
-                ytd.summary.savingsRatePercent === null
-                  ? '—'
-                  : formatPercent(ytd.summary.savingsRatePercent)
-              }
-              {...(ytd.summary.savingsRatePercent === null ? { hint: 'No income yet' } : {})}
+              label={isCompletedYear ? 'Moved to savings' : 'YTD moved to savings'}
+              value={format(cents(ytd.movedToSavingsCents), { signed: true })}
+              hint={movedToSavingsHint(ytd.movedToSavingsCents)}
             />
             {/* Three more so the four-wide grid fills both rows (owner,
                 2026-10-19: "I don't like random white spaces"). */}
@@ -330,7 +328,7 @@ function MonthStats({
   comparison,
   baseline,
   previousMonthLabel,
-  savingsRatePercent,
+  movedToSavingsCents,
   avgDailySpendingCents,
   spendingDays,
   expenseTransactionCount,
@@ -339,7 +337,7 @@ function MonthStats({
   readonly comparison: MonthComparison | null;
   readonly baseline: MonthComparison | null;
   readonly previousMonthLabel: string;
-  readonly savingsRatePercent: number | null;
+  readonly movedToSavingsCents: number;
   readonly avgDailySpendingCents: number;
   readonly spendingDays: { readonly days: number; readonly of: number };
   readonly expenseTransactionCount: number;
@@ -411,10 +409,13 @@ function MonthStats({
         }
         {...(summary.netCents < 0 ? { valueClassName: 'text-destructive' } : {})}
       />
+      {/* Replaced "Savings rate" (2026-11-30): the owner reads Income /
+          Expenses / Net, daily spending and the counts, and asked to see money
+          moved to savings, which was invisible everywhere. */}
       <StatCard
-        label="Savings rate"
-        value={savingsRatePercent === null ? '—' : formatPercent(savingsRatePercent)}
-        {...(savingsRatePercent === null ? { hint: 'No income this month' } : {})}
+        label="Moved to savings"
+        value={format(cents(movedToSavingsCents), { signed: true })}
+        hint={movedToSavingsHint(movedToSavingsCents)}
       />
       <StatCard
         label="Avg. daily spending"
@@ -517,4 +518,11 @@ function CoverageNote({
             .join(' · ')}
     </p>
   );
+}
+
+/** One line under a "Moved to savings" figure, saying which way the money went. */
+function movedToSavingsHint(movedCents: number): string {
+  if (movedCents > 0) return 'Transferred to your own accounts';
+  if (movedCents < 0) return 'More came back out than went in';
+  return 'Nothing moved';
 }

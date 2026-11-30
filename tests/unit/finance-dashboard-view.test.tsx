@@ -67,7 +67,7 @@ function props(overrides: Partial<FinanceDashboardProps> = {}): FinanceDashboard
     summary,
     comparison: null,
     baseline: null,
-    savingsRatePercent: 19.9,
+    movedToSavingsCents: 125_000,
     avgDailySpendingCents: 16_527,
     avgTransactionCents: 5_337,
     spendingDays: { days: 18, of: 31 },
@@ -96,6 +96,7 @@ function props(overrides: Partial<FinanceDashboardProps> = {}): FinanceDashboard
         savingsRatePercent: 19.9,
         highestSpendingMonth: null,
       },
+      movedToSavingsCents: 700_000,
       expenseTransactionCount: 512,
       trend: [],
       annualCategories: [],
@@ -259,6 +260,28 @@ describe('FinanceDashboard — year view', () => {
   });
 });
 
+describe('FinanceDashboard — Moved to savings (2026-11-30)', () => {
+  it('replaces Savings rate on the month view', () => {
+    render(<FinanceDashboard {...props()} />);
+    expect(screen.getByText('Moved to savings')).toBeInTheDocument();
+    expect(screen.getByText('$1,250.00')).toBeInTheDocument();
+    expect(screen.getByText('Transferred to your own accounts')).toBeInTheDocument();
+    expect(screen.queryByText('Savings rate')).not.toBeInTheDocument();
+  });
+
+  it('shows the year figure on the year view', async () => {
+    render(<FinanceDashboard {...props()} />);
+    await openYearView();
+    expect(screen.getByText('YTD moved to savings')).toBeInTheDocument();
+    expect(screen.getByText('$7,000.00')).toBeInTheDocument();
+  });
+
+  it('says when nothing moved', () => {
+    render(<FinanceDashboard {...props({ movedToSavingsCents: 0 })} />);
+    expect(screen.getByText('Nothing moved')).toBeInTheDocument();
+  });
+});
+
 describe('FinanceDashboard — the full rows of cards (2026-10-19)', () => {
   it('shows eight month cards, Expense transactions and Days with spending included', () => {
     render(<FinanceDashboard {...props()} />);
@@ -281,6 +304,7 @@ describe('FinanceDashboard — the full rows of cards (2026-10-19)', () => {
               originalDescription: 'PAYROLL DEP',
               categoryName: null,
               amountCents: -123_456,
+              displayName: 'Payroll',
             },
           },
         })}

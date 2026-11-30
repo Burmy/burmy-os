@@ -23,16 +23,23 @@ export default async function FinanceTabsLayout({
   const owner = await requireOwner();
   const needsReviewCount = await getNeedsReviewCount(owner.userId);
 
+  // Two tabs since 2026-11-30: Review was folded into Transactions (owner
+  // request). Its count badge moved with it — it is the number of
+  // transactions that need a category, which Transactions' own filter lists.
   const links = [
     { href: '/finance/monthly', label: 'Monthly' },
-    { href: '/finance/transactions', label: 'Transactions' },
     // `exactOptionalPropertyTypes` is on — omit `badge` entirely when zero
     // rather than setting it to `undefined`. See CLAUDE.md.
     {
-      href: '/finance/review',
-      label: 'Review',
+      href: '/finance/transactions',
+      label: 'Transactions',
       ...(needsReviewCount > 0 ? { badge: needsReviewCount } : {}),
     },
+    // Subscriptions and bills found in the history, with a 30-day calendar
+    // (owner request, 2026-11-30).
+    { href: '/finance/recurring', label: 'Recurring' },
+    // Stated balances over time (owner request, 2026-11-30).
+    { href: '/finance/net-worth', label: 'Net worth' },
   ];
 
   return (

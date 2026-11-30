@@ -64,6 +64,8 @@ export interface StatementSummary {
   readonly endingBalance: Cents;
   readonly totalCredits: Cents;
   readonly totalDebits: Cents;
+  /** `YYYY-MM-DD` from "Ending balance as of MM/DD/YYYY", when the label carries a readable date. */
+  readonly endingDate?: string;
 }
 
 export interface ParseResult {

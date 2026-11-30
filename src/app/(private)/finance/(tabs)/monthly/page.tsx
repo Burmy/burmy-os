@@ -11,6 +11,7 @@ import {
   getCategoryTotalsForWindow,
   getDailyTotalsForMonth,
   getLargestIncomeForMonth,
+  getMovedToSavings,
   getMonthlyGridAggregates,
   getMonthlyTotalsAllTime,
   getTopExpensesForMonth,
@@ -31,7 +32,6 @@ import {
   partitionCoverage,
   compareToPreviousMonth,
   computeAverageDailySpending,
-  computeSavingsRate,
   computeYtdSummary,
   daysInMonth,
   findBiggestSpendingDay,
@@ -157,6 +157,7 @@ export default async function MonthlyPage({
     largestIncome,
     yearCategoryTotals,
     hiddenGridColumnIds,
+    movedToSavings,
   ] = await Promise.all([
     listTransactionYears(owner.userId),
     listCategories(owner.userId, { includeArchived: true }),
@@ -175,6 +176,7 @@ export default async function MonthlyPage({
     // annual category breakdown and Yearly Breakdown chart both read this.
     getCategoryTotalsForWindow(owner.userId, `${year}-01-01`, `${year + 1}-01-01`),
     readHiddenGridColumns(),
+    getMovedToSavings(owner.userId, year),
   ]);
 
   const categoryMeta: GridCategoryMeta[] = categories.map((category) => ({
@@ -211,7 +213,6 @@ export default async function MonthlyPage({
   // already the full history — no extra query.
   const baseline = compareToBaseline(summary, monthlyTotals.map(toMonthSummary), year, month);
 
-  const savingsRatePercent = computeSavingsRate(summary.incomeCents, summary.expenseCents);
   // Always the WHOLE month. This used to divide by the elapsed day for the
   // current month and label the result "So far this month" — a partial figure
   // dressed up as an average. The stat cards now render only for a covered
@@ -352,9 +353,13 @@ export default async function MonthlyPage({
 
       {needsReviewCount > 0 ? (
         <div role="status" className="bg-muted/50 mt-3 rounded-md px-3 py-2 text-sm">
-          {needsReviewCount} transaction{needsReviewCount === 1 ? '' : 's'} need attention —{' '}
-          <Link href="/finance/review" className="font-medium underline underline-offset-2">
-            Review
+          {needsReviewCount} transaction{needsReviewCount === 1 ? '' : 's'} need a category and{' '}
+          {needsReviewCount === 1 ? "isn't" : "aren't"} counted yet —{' '}
+          <Link
+            href="/finance/transactions?status=needs_review"
+            className="font-medium underline underline-offset-2"
+          >
+            Fix now
           </Link>
         </div>
       ) : null}
@@ -372,7 +377,7 @@ export default async function MonthlyPage({
             href={`/finance/transactions?year=${year}&category=uncategorized`}
             className="font-medium underline underline-offset-2"
           >
-            Review now
+            Fix now
           </Link>
         </div>
       ) : null}
@@ -404,7 +409,7 @@ export default async function MonthlyPage({
             summary={summary}
             comparison={comparison}
             baseline={baseline}
-            savingsRatePercent={savingsRatePercent}
+            movedToSavingsCents={movedToSavings.byMonth.get(month) ?? 0}
             avgDailySpendingCents={avgDailySpendingCents}
             avgTransactionCents={avgTransactionCents}
             spendingDays={spendingDays}
@@ -416,6 +421,7 @@ export default async function MonthlyPage({
             insights={insights}
             ytd={{
               summary: ytdSummary,
+              movedToSavingsCents: movedToSavings.yearCents,
               expenseTransactionCount: ytdExpenseTransactionCount,
               trend: ytdTrend,
               annualCategories,

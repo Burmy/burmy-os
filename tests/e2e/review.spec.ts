@@ -138,7 +138,7 @@ async function linkCounterparts(aId: string, bId: string): Promise<void> {
 
 test.describe.configure({ mode: 'serial' });
 
-test.describe('review queue', () => {
+test.describe('the needs-category worklist (was the Review page)', () => {
   test.beforeEach(async () => {
     await resetAll();
   });
@@ -156,29 +156,30 @@ test.describe('review queue', () => {
       normalizedMerchant: "LARSEN'S",
     });
 
-    // The real journey: Finance -> the exception banner -> Review -> fix ->
-    // back to Finance via the SubNav's Monthly tab (Review is also always
-    // reachable as its own tab now, but the banner is the more direct path
-    // when there's actually something to review).
+    // The real journey: Finance -> the banner -> Transactions' "Needs
+    // category" filter (Review was folded into it, 2026-11-30) -> fix ->
+    // back to Finance via the Monthly tab.
     await page.goto('/finance/monthly');
-    const banner = page.getByRole('status').filter({ hasText: 'need attention' });
+    const banner = page.getByRole('status').filter({ hasText: 'need a category' });
     await expect(banner).toContainText('1 transaction');
-    await banner.getByRole('link', { name: 'Review' }).click();
-    await expect(page).toHaveURL(/\/finance\/review$/);
+    await banner.getByRole('link', { name: 'Fix now' }).click();
+    await expect(page).toHaveURL(/\/finance\/transactions\?status=needs_review$/);
 
     await expect(page.getByText("LARSEN'S #0366 PURCHASE")).toBeVisible();
 
     const row = page.getByRole('row', { name: /LARSEN'S/ });
     await row.getByLabel(/^Category for/).click();
     await page.getByRole('option', { name: 'Restaurants' }).click();
+    // The toast is raised after the save lands — the sync point (CLAUDE.md).
+    await expect(page.getByText('Updated', { exact: true })).toBeVisible();
 
-    await expect(page.getByText('Nothing to review')).toBeVisible();
+    await expect(page.getByText('No transactions match this filter.')).toBeVisible();
 
     // And the banner is gone once back on Finance — the exception queue
     // really is empty now, not just the page we happened to be looking at.
     await page.getByRole('link', { name: 'Monthly' }).click();
     await expect(page).toHaveURL(/\/finance\/monthly$/);
-    await expect(page.getByRole('status').filter({ hasText: 'need attention' })).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: 'need a category' })).toHaveCount(0);
 
     const committed = await withDb(async (sql) => {
       const rows = await sql<{ review_status: string; categorization_source: string | null }[]>`
@@ -257,11 +258,10 @@ test.describe('review queue', () => {
     expect(former?.counterpart_transaction_id).toBeNull();
   });
 
-  // Review is a worklist since 2026-11-30: the rows that need a category, and
-  // nothing else — no filters, no status chips. It replaces two tests that
-  // asserted those controls. An old link carrying `?status=all` must still
-  // load, and must still show only the worklist.
-  test('lists only transactions that need a category, with no filter controls', async ({ page }) => {
+  // Review was folded into Transactions on 2026-11-30. An old link or bookmark
+  // must land on the "Needs category" filter — the same worklist — not a 404,
+  // and there is no Review tab any more.
+  test('an old Review link lands on the Needs category filter', async ({ page }) => {
     await signIntoApp(page);
 
     const ownerId = await getOwnerId();
@@ -270,13 +270,11 @@ test.describe('review queue', () => {
     await seedTransaction({ ownerId, accountId, reviewStatus: 'confirmed', description: 'ALREADY CONFIRMED' });
 
     await page.goto('/finance/review?status=all');
+    await expect(page).toHaveURL(/\/finance\/transactions\?status=needs_review$/);
     await expect(page.getByText('ONE THING TO REVIEW')).toBeVisible();
     await expect(page.getByText('ALREADY CONFIRMED')).toHaveCount(0);
-    await expect(page.getByText('1 transaction need a category')).toBeVisible();
-
-    await expect(page.getByRole('combobox', { name: 'Category', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('combobox', { name: 'Type', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /^Needs review/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Needs category/ })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('link', { name: 'Review', exact: true })).toHaveCount(0);
   });
 
   // No "Remember" checkbox since 2026-11-30: a hand-picked category always
@@ -293,7 +291,8 @@ test.describe('review queue', () => {
     await seedTransaction({ ownerId, accountId, description: 'ACME STORE #2', normalizedMerchant: 'ACME STORE' });
     await seedTransaction({ ownerId, accountId, description: 'WIDGET CO', normalizedMerchant: 'WIDGET CO' });
 
-    await page.goto('/finance/review');
+    // Bulk assignment moved from Review to Transactions (2026-11-30).
+    await page.goto('/finance/transactions?status=needs_review');
     await page.getByRole('checkbox', { name: 'Select all' }).check();
     await expect(page.getByText('3 selected')).toBeVisible();
 

@@ -38,7 +38,7 @@ export function LargestExpensesList({
       </TableHeader>
       <TableBody>
         {expenses.map((expense) => {
-          const label = expense.normalizedMerchant ?? expense.originalDescription;
+          const label = expense.displayName;
           const href = `/finance/transactions?year=${year}&month=${month}&q=${encodeURIComponent(label)}`;
           return (
             <TableRow key={expense.id}>

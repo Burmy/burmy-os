@@ -162,6 +162,13 @@
       "when": 1796056755662,
       "tag": "0022_clumsy_big_bertha",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796061628210,
+      "tag": "0023_purple_malice",
+      "breakpoints": true
     }
   ]
 }
