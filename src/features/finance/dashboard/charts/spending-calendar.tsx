@@ -3,7 +3,11 @@ import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { MONTH_ABBREVIATIONS } from '@/server/finance/grid';
 import { cents, format } from '@/server/finance/money';
-import type { CalendarDay, SpendingCalendar as SpendingCalendarData } from '@/server/finance/spending-calendar';
+import type {
+  CalendarDay,
+  CalendarMonth,
+  SpendingCalendar as SpendingCalendarData,
+} from '@/server/finance/spending-calendar';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 
@@ -91,13 +95,80 @@ export function SpendingCalendar({
         )}
       </nav>
 
-      <div className="text-muted-foreground flex items-center justify-end gap-1.5 text-xs" aria-hidden="true">
-        <span>Less</span>
-        {([1, 2, 3, 4] as const).map((level) => (
-          <span key={level} className="size-3 rounded-sm border" style={{ backgroundColor: fill(level) }} />
-        ))}
-        <span>More</span>
-      </div>
+      <CalendarLegend />
+    </div>
+  );
+}
+
+/**
+ * The year as twelve tiles, shaded like the day calendar (owner request,
+ * 2026-11-30). A tile opens that month's dashboard; `onOpenMonth` lets the
+ * dashboard switch its own Month / This Year toggle back to Month, since the
+ * toggle is component state that a same-route navigation does not reset.
+ * Months past the newest import are drawn empty and are not links.
+ */
+export function YearSpendingCalendar({
+  year,
+  months,
+  onOpenMonth,
+}: {
+  readonly year: number;
+  readonly months: readonly CalendarMonth[];
+  readonly onOpenMonth: () => void;
+}): React.ReactElement {
+  return (
+    <div className="space-y-2">
+      <nav className="grid grid-cols-3 gap-1.5 sm:grid-cols-4" aria-label={`Spending per month, ${year}`}>
+        {months.map((tile) => {
+          const label = MONTH_ABBREVIATIONS[tile.month - 1] ?? '';
+          const className = cn(
+            'flex min-h-16 flex-col justify-between rounded-md border p-2 text-xs outline-none',
+            tile.level === 0 && 'border-dashed',
+          );
+          if (!tile.hasData) {
+            return (
+              <div key={tile.month} className={cn(className, 'text-muted-foreground/60')} aria-hidden="true">
+                {label}
+              </div>
+            );
+          }
+          const amount = tile.expenseCents > 0 ? format(cents(tile.expenseCents)) : 'nothing spent';
+          return (
+            <Link
+              key={tile.month}
+              href={`/finance/monthly?year=${year}&month=${tile.month}`}
+              onClick={onOpenMonth}
+              aria-label={`${label} ${year}: ${amount}`}
+              title={`${label} ${year} — ${amount}`}
+              className={cn(
+                className,
+                'hover:ring-foreground/40 focus-visible:ring-ring hover:ring-1 focus-visible:ring-2',
+              )}
+              style={{ backgroundColor: fill(tile.level) }}
+            >
+              <span className="text-muted-foreground leading-none">{label}</span>
+              {tile.expenseCents > 0 ? (
+                <span className="tabular self-end text-sm leading-none font-medium">
+                  {wholeDollars.format(tile.expenseCents / 100)}
+                </span>
+              ) : null}
+            </Link>
+          );
+        })}
+      </nav>
+      <CalendarLegend />
+    </div>
+  );
+}
+
+function CalendarLegend(): React.ReactElement {
+  return (
+    <div className="text-muted-foreground flex items-center justify-end gap-1.5 text-xs" aria-hidden="true">
+      <span>Less</span>
+      {([1, 2, 3, 4] as const).map((level) => (
+        <span key={level} className="size-3 rounded-sm border" style={{ backgroundColor: fill(level) }} />
+      ))}
+      <span>More</span>
     </div>
   );
 }

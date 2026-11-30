@@ -70,11 +70,14 @@ function colorFor(node: FlowNode, appearances: Readonly<Record<string, CategoryA
 export function MoneyFlowChart({
   flow,
   appearances,
+  period = 'month',
 }: {
   readonly flow: MoneyFlow | null;
   readonly appearances: Readonly<Record<string, CategoryAppearance>>;
+  /** Names the middle node and the empty state: "This month" or "This year". */
+  readonly period?: 'month' | 'year';
 }): React.ReactElement {
-  if (flow === null) return <EmptyState>Nothing came in or went out this month.</EmptyState>;
+  if (flow === null) return <EmptyState>Nothing came in or went out this {period}.</EmptyState>;
 
   const nodes: ChartNode[] = [
     ...flow.sources.map((node) => ({
@@ -84,7 +87,7 @@ export function MoneyFlowChart({
       column: 0 as const,
     })),
     {
-      name: 'This month',
+      name: period === 'year' ? 'This year' : 'This month',
       color: 'var(--color-foreground)',
       amountCents: flow.totalCents,
       column: 1 as const,

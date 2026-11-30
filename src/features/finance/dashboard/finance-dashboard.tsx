@@ -13,23 +13,26 @@ import { formatHumanDate } from '@/lib/format-date';
 import { MONTH_ABBREVIATIONS } from '@/server/finance/grid';
 import type { CategoryAppearance } from '@/server/finance/category-appearance';
 import type {
-  BiggestSpendingDay,
   CategoryAmount,
+  MetricComparison,
   MonthComparison,
   MonthSummary,
   TrendPoint,
+  YearRecords,
   YtdSummary,
 } from '@/server/finance/dashboard';
 import { daysInMonth } from '@/server/finance/dashboard';
 import type { MoneyFlow } from '@/server/finance/money-flow';
 import { cents, format } from '@/server/finance/money';
-import type { SpendingCalendar as SpendingCalendarData } from '@/server/finance/spending-calendar';
+import type {
+  CalendarMonth,
+  SpendingCalendar as SpendingCalendarData,
+} from '@/server/finance/spending-calendar';
 import { CategoryBreakdownChart } from './charts/category-breakdown-chart';
 import { IncomeExpenseTrendChart } from './charts/income-expense-trend-chart';
 import { MoneyFlowChart } from './charts/money-flow-chart';
-import { SpendingCalendar } from './charts/spending-calendar';
+import { SpendingCalendar, YearSpendingCalendar } from './charts/spending-calendar';
 import { ComparisonIndicator } from './comparison-indicator';
-import { InsightsSection } from './insights-section';
 import { LargestExpensesList } from './largest-expenses-list';
 import { MonthNavigator } from './month-navigator';
 
@@ -62,18 +65,14 @@ export interface FinanceDashboardProps {
   readonly coverage: MonthCoverage;
   readonly previousMonthLabel: string;
   readonly actions: React.ReactNode;
+  /** Carries the month's average transaction and expense-transaction count too. */
   readonly summary: MonthSummary;
   readonly comparison: MonthComparison | null;
-  /** The same three metrics against a trailing 12-month average — see `compareToBaseline`. */
+  /** The same metrics against a trailing 12-month average — see `compareToBaseline`. */
   readonly baseline: MonthComparison | null;
-  /** Net transfers to the owner's own accounts this month — see `getMovedToSavings`. */
-  readonly movedToSavingsCents: number;
   readonly avgDailySpendingCents: number;
-  readonly avgTransactionCents: number | null;
   /** Days of the month with any spending, out of the month's days (2026-10-19). */
   readonly spendingDays: { readonly days: number; readonly of: number };
-  /** Outflow transactions only — beside the all-transactions count (2026-10-19). */
-  readonly expenseTransactionCount: number;
   readonly trend: readonly TrendPoint[];
   readonly categoryBreakdown: readonly CategoryAmount[];
   /** `categoryId → color and icon`, so every chart shows a category the same way. */
@@ -82,23 +81,15 @@ export interface FinanceDashboardProps {
   readonly moneyFlow: MoneyFlow | null;
   readonly spendingCalendar: SpendingCalendarData;
   readonly topExpenses: readonly TopExpenseRow[];
-  readonly insights: {
-    readonly largestExpense: TopExpenseRow | null;
-    readonly largestIncome: TopExpenseRow | null;
-    readonly topCategory: CategoryAmount | null;
-    readonly biggestSpendingDay: BiggestSpendingDay | null;
-    readonly highestIncomeMonth: MonthSummary | null;
-    readonly highestSpendingMonth: MonthSummary | null;
-    readonly bestNetMonth: MonthSummary | null;
-  };
   readonly ytd: {
     readonly summary: YtdSummary;
-    /** Net transfers to the owner's own accounts for the year so far. */
-    readonly movedToSavingsCents: number;
     /** Outflow transactions across the months counted, for the year view's own card (2026-10-19). */
     readonly expenseTransactionCount: number;
     readonly trend: readonly TrendPoint[];
     readonly annualCategories: readonly CategoryAmount[];
+    readonly moneyFlow: MoneyFlow | null;
+    readonly calendar: readonly CalendarMonth[];
+    readonly records: YearRecords;
   };
 }
 
@@ -119,6 +110,13 @@ const SECTION_STACK = 'space-y-5';
  * (`page.tsx` does the fetching and the pure-function calls, matching how it
  * already builds the M8 grid itself). This component's only own state is
  * the Month/This Year tab.
+ *
+ * THE TWO VIEWS SHARE ONE SHAPE (owner, 2026-11-30): eight cards, Income vs
+ * Expenses, category bars beside a calendar (days for a month, months for a
+ * year), then where the money went. The month adds its largest expenses; the
+ * year adds its record months. The eight "Insights" cards that used to follow
+ * the month were removed: each repeated something already on the page, and the
+ * all-time records among them moved to the year view, scoped to that year.
  */
 export function FinanceDashboard({
   year,
@@ -130,18 +128,14 @@ export function FinanceDashboard({
   summary,
   comparison,
   baseline,
-  movedToSavingsCents,
   avgDailySpendingCents,
-  avgTransactionCents,
   spendingDays,
-  expenseTransactionCount,
   trend,
   categoryBreakdown,
   appearances,
   moneyFlow,
   spendingCalendar,
   topExpenses,
-  insights,
   ytd,
 }: FinanceDashboardProps): React.ReactElement {
   const [view, setView] = useState<'month' | 'year'>('month');
@@ -150,6 +144,10 @@ export function FinanceDashboard({
   const ytdDaysCounted = Array.from({ length: ytd.summary.monthsElapsed }, (_, index) =>
     daysInMonth(ytd.summary.year, index + 1),
   ).reduce((sum, days) => sum + days, 0);
+  const ytdAvgTransactionCents =
+    ytd.expenseTransactionCount > 0
+      ? Math.round(ytd.summary.expenseCents / ytd.expenseTransactionCount)
+      : null;
 
   return (
     <div className="space-y-8">
@@ -199,17 +197,29 @@ export function FinanceDashboard({
             comparison={comparison}
             baseline={baseline}
             previousMonthLabel={previousMonthLabel}
-            movedToSavingsCents={movedToSavingsCents}
             avgDailySpendingCents={avgDailySpendingCents}
             spendingDays={spendingDays}
-            expenseTransactionCount={expenseTransactionCount}
           />
 
-          {/* FEWER, BIGGER CHARTS (owner, 2026-11-30). Six charts became
-              four: the money flow replaced Net cash flow (same in-vs-out, as
-              one picture), the per-category sparklines on the grid replaced
-              Category trends, and the year view's stacked bars and pie went
-              for the same category bars the month uses. */}
+          <Section title="Income vs Expenses" description="The last 12 months">
+            <IncomeExpenseTrendChart points={trend} />
+          </Section>
+
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+            <Section title="Spending by category" description="Largest first — click one for its transactions">
+              <CategoryBreakdownChart
+                categories={categoryBreakdown}
+                appearances={appearances}
+                hrefFor={(categoryId) =>
+                  `/finance/transactions?year=${year}&month=${month}&category=${categoryId ?? 'uncategorized'}`
+                }
+              />
+            </Section>
+            <Section title="Spending calendar" description="Darker means more spent — click a day">
+              <SpendingCalendar year={year} month={month} calendar={spendingCalendar} />
+            </Section>
+          </div>
+
           <Section
             title="Where the money went"
             description={`${MONTH_ABBREVIATIONS[month - 1] ?? ''} ${year} — in on the left, out on the right`}
@@ -217,43 +227,9 @@ export function FinanceDashboard({
             <MoneyFlowChart flow={moneyFlow} appearances={appearances} />
           </Section>
 
-          <>
-            <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-              <Section title="Spending by category" description="Largest first — click one for its transactions">
-                <CategoryBreakdownChart
-                  categories={categoryBreakdown}
-                  appearances={appearances}
-                  hrefFor={(categoryId) =>
-                    `/finance/transactions?year=${year}&month=${month}&category=${categoryId ?? 'uncategorized'}`
-                  }
-                />
-              </Section>
-              <Section title="Spending calendar" description="Darker means more spent — click a day">
-                <SpendingCalendar year={year} month={month} calendar={spendingCalendar} />
-              </Section>
-            </div>
-
-            <Section title="Income vs Expenses" description="The last 12 months">
-              <IncomeExpenseTrendChart points={trend} />
-            </Section>
-
-            <InsightsSection
-              largestExpense={insights.largestExpense}
-              largestIncome={insights.largestIncome}
-              topCategory={insights.topCategory}
-              biggestSpendingDay={insights.biggestSpendingDay}
-              spendingDayYear={year}
-              spendingDayMonth={month}
-              averageTransactionCents={avgTransactionCents}
-              highestIncomeMonth={insights.highestIncomeMonth}
-              highestSpendingMonth={insights.highestSpendingMonth}
-              bestNetMonth={insights.bestNetMonth}
-            />
-
-            <Section title="Largest expenses this month">
-              <LargestExpensesList expenses={topExpenses} year={year} month={month} />
-            </Section>
-          </>
+          <Section title="Largest expenses this month">
+            <LargestExpensesList expenses={topExpenses} year={year} month={month} />
+          </Section>
         </div>
       ) : ytd.summary.monthsElapsed === 0 ? (
         // NOT A ROW OF $0.00 CARDS. Nothing is imported for this year at all,
@@ -282,12 +258,10 @@ export function FinanceDashboard({
               value={format(cents(Math.round(ytd.summary.averageMonthlyExpenseCents)))}
             />
             <StatCard
-              label={isCompletedYear ? 'Moved to savings' : 'YTD moved to savings'}
-              value={format(cents(ytd.movedToSavingsCents), { signed: true })}
-              hint={movedToSavingsHint(ytd.movedToSavingsCents)}
+              label="Avg. transaction"
+              value={ytdAvgTransactionCents === null ? '—' : format(cents(ytdAvgTransactionCents))}
+              hint="Expenses ÷ expense transactions"
             />
-            {/* Three more so the four-wide grid fills both rows (owner,
-                2026-10-19: "I don't like random white spaces"). */}
             <StatCard
               label="Avg. daily spending"
               value={
@@ -316,19 +290,37 @@ export function FinanceDashboard({
             <IncomeExpenseTrendChart points={ytd.trend} />
           </Section>
 
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+            <Section
+              title="Spending by category"
+              description={`${ytd.summary.year}, largest first — click one for its transactions`}
+            >
+              <CategoryBreakdownChart
+                categories={ytd.annualCategories}
+                appearances={appearances}
+                hrefFor={(categoryId) =>
+                  `/finance/transactions?year=${ytd.summary.year}&category=${categoryId ?? 'uncategorized'}`
+                }
+                emptyMessage="No spending recorded this year."
+              />
+            </Section>
+            <Section title="Spending by month" description="Darker means more spent — click a month">
+              <YearSpendingCalendar
+                year={ytd.summary.year}
+                months={ytd.calendar}
+                onOpenMonth={() => setView('month')}
+              />
+            </Section>
+          </div>
+
           <Section
-            title="Spending by category"
-            description={`${ytd.summary.year}, largest first — click one for its transactions`}
+            title="Where the money went"
+            description={`${ytd.summary.year} — in on the left, out on the right`}
           >
-            <CategoryBreakdownChart
-              categories={ytd.annualCategories}
-              appearances={appearances}
-              hrefFor={(categoryId) =>
-                `/finance/transactions?year=${ytd.summary.year}&category=${categoryId ?? 'uncategorized'}`
-              }
-              emptyMessage="No spending recorded this year."
-            />
+            <MoneyFlowChart flow={ytd.moneyFlow} appearances={appearances} period="year" />
           </Section>
+
+          <YearRecordsSection records={ytd.records} />
         </div>
       )}
     </div>
@@ -337,28 +329,39 @@ export function FinanceDashboard({
 
 /**
  * The eight headline cards — two rows of four, so the grid never ends on a
- * half-empty row (owner, 2026-10-19). Extracted from the body so the month
- * view reads as one block.
+ * half-empty row (owner, 2026-10-19). The fourth was "Moved to savings" until
+ * 2026-11-30; the owner moves the same amount every month, so it told them
+ * nothing, and Average transaction (once an insight) took its place.
  */
 function MonthStats({
   summary,
   comparison,
   baseline,
   previousMonthLabel,
-  movedToSavingsCents,
   avgDailySpendingCents,
   spendingDays,
-  expenseTransactionCount,
 }: {
   readonly summary: MonthSummary;
   readonly comparison: MonthComparison | null;
   readonly baseline: MonthComparison | null;
   readonly previousMonthLabel: string;
-  readonly movedToSavingsCents: number;
   readonly avgDailySpendingCents: number;
   readonly spendingDays: { readonly days: number; readonly of: number };
-  readonly expenseTransactionCount: number;
 }): React.ReactElement {
+  // Stacked, not inline: two indicators side by side wrap mid-phrase in a
+  // narrow stat card. Last month first, because it is the one you can hold in
+  // your head; the baseline sits under it as the answer to "but is that normal?"
+  const comparisons = (pick: (c: MonthComparison) => MetricComparison | null): React.ReactNode => {
+    const last = comparison ? pick(comparison) : null;
+    const usual = baseline ? pick(baseline) : null;
+    return (
+      <div className="flex flex-col gap-1">
+        {last ? <ComparisonIndicator comparison={last} previousLabel={previousMonthLabel} /> : null}
+        {usual ? <ComparisonIndicator comparison={usual} previousLabel="12-mo avg" /> : null}
+      </div>
+    );
+  };
+
   return (
     <StatCardGrid>
       <StatCard
@@ -368,71 +371,23 @@ function MonthStats({
         // would flip it AGAIN and print it negative. `formatInflow` is for raw,
         // still-negative stored values (a single transaction row); this isn't one.
         value={format(cents(summary.incomeCents), { signed: true })}
-        comparison={
-          // Stacked, not inline: two indicators side by side wrap
-          // mid-phrase in a narrow stat card. Last month first, because
-          // it is the one you can hold in your head; the baseline sits
-          // under it as the answer to "but is that normal?"
-          <div className="flex flex-col gap-1">
-            {comparison ? (
-              <ComparisonIndicator
-                comparison={comparison.income}
-                previousLabel={previousMonthLabel}
-              />
-            ) : null}
-            {baseline ? (
-              <ComparisonIndicator comparison={baseline.income} previousLabel="12-mo avg" />
-            ) : null}
-          </div>
-        }
+        comparison={comparisons((c) => c.income)}
       />
       <StatCard
         label="Expenses"
         value={format(cents(summary.expenseCents))}
-        comparison={
-          // Stacked, not inline: two indicators side by side wrap
-          // mid-phrase in a narrow stat card. Last month first, because
-          // it is the one you can hold in your head; the baseline sits
-          // under it as the answer to "but is that normal?"
-          <div className="flex flex-col gap-1">
-            {comparison ? (
-              <ComparisonIndicator
-                comparison={comparison.expense}
-                previousLabel={previousMonthLabel}
-              />
-            ) : null}
-            {baseline ? (
-              <ComparisonIndicator comparison={baseline.expense} previousLabel="12-mo avg" />
-            ) : null}
-          </div>
-        }
+        comparison={comparisons((c) => c.expense)}
       />
       <StatCard
         label="Net"
         value={format(cents(summary.netCents), { signed: true })}
-        comparison={
-          // Stacked, not inline: two indicators side by side wrap
-          // mid-phrase in a narrow stat card. Last month first, because
-          // it is the one you can hold in your head; the baseline sits
-          // under it as the answer to "but is that normal?"
-          <div className="flex flex-col gap-1">
-            {comparison ? (
-              <ComparisonIndicator comparison={comparison.net} previousLabel={previousMonthLabel} />
-            ) : null}
-            {baseline ? (
-              <ComparisonIndicator comparison={baseline.net} previousLabel="12-mo avg" />
-            ) : null}
-          </div>
-        }
+        comparison={comparisons((c) => c.net)}
         {...(summary.netCents < 0 ? { valueClassName: 'text-destructive' } : {})}
       />
-      {/* Replaced "Savings rate" (2026-11-30): the owner reads Income /
-          Expenses / Net, daily spending and the counts, and asked to see money
-          moved to savings, which was invisible everywhere. */}
       <StatCard
-        label="Moved to savings"
-        value={format(cents(movedToSavingsCents), { signed: true })}
-        hint={movedToSavingsHint(movedToSavingsCents)}
+        label="Avg. transaction"
+        value={summary.avgTransactionCents === null ? '—' : format(cents(summary.avgTransactionCents))}
+        comparison={comparisons((c) => c.avgTransaction)}
       />
       <StatCard
         label="Avg. daily spending"
@@ -442,7 +397,7 @@ function MonthStats({
       <StatCard label="Transactions" value={String(summary.transactionCount)} />
       <StatCard
         label="Expense transactions"
-        value={String(expenseTransactionCount)}
+        value={String(summary.expenseTransactionCount)}
         hint={`of ${summary.transactionCount} in total`}
       />
       <StatCard
@@ -451,6 +406,37 @@ function MonthStats({
         hint={spendingDays.days === 0 ? 'No spending recorded' : 'Days with at least one expense'}
       />
     </StatCardGrid>
+  );
+}
+
+/** The selected year's standout months — `buildYearRecords`. Four, so the row is full. */
+function YearRecordsSection({ records }: { readonly records: YearRecords }): React.ReactElement {
+  const label = (summary: MonthSummary): string =>
+    `${MONTH_ABBREVIATIONS[summary.month - 1] ?? ''} ${summary.year}`;
+  const card = (
+    title: string,
+    summary: MonthSummary | null,
+    value: (summary: MonthSummary) => number,
+    signed: boolean,
+  ): React.ReactElement => (
+    <StatCard
+      label={title}
+      value={summary ? format(cents(value(summary)), { signed }) : '—'}
+      {...(summary ? { hint: label(summary) } : {})}
+      {...(summary && signed && value(summary) < 0 ? { valueClassName: 'text-destructive' } : {})}
+    />
+  );
+
+  return (
+    <section className="space-y-3">
+      <h2 className="text-sm font-semibold">Records this year</h2>
+      <StatCardGrid>
+        {card('Highest-income month', records.highestIncome, (m) => m.incomeCents, true)}
+        {card('Highest-spending month', records.highestSpending, (m) => m.expenseCents, false)}
+        {card('Lowest-spending month', records.lowestSpending, (m) => m.expenseCents, false)}
+        {card('Best net month', records.bestNet, (m) => m.netCents, true)}
+      </StatCardGrid>
+    </section>
   );
 }
 
@@ -537,9 +523,3 @@ function CoverageNote({
   );
 }
 
-/** One line under a "Moved to savings" figure, saying which way the money went. */
-function movedToSavingsHint(movedCents: number): string {
-  if (movedCents > 0) return 'Transferred to your own accounts';
-  if (movedCents < 0) return 'More came back out than went in';
-  return 'Nothing moved';
-}

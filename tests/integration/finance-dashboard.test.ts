@@ -117,6 +117,9 @@ describe('getMonthlyTotalsAllTime', () => {
 
     const rows = await grid.getMonthlyTotalsAllTime(owner);
     expect(rows).toEqual([expect.objectContaining({ expenseCents: 498300, incomeCents: 640000 })]);
+    // The average transaction's divisor counts exactly the rows in expenseCents:
+    // the expense and the investment — not the transfer, card payment or income.
+    expect(rows[0]).toMatchObject({ transactionCount: 3, expenseTransactionCount: 2 });
   });
 
   it('excludes needs_review from every figure', async () => {

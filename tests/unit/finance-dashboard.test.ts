@@ -6,6 +6,7 @@ import {
   type MonthSummary,
   buildAnnualCategoryBreakdown,
   buildCategoryBreakdown,
+  buildYearRecords,
   buildTrend,
   compareToBaseline,
   compareToPreviousMonth,
@@ -15,8 +16,6 @@ import {
   daysInMonth,
   dropUncoveredTail,
   DORMANT_AFTER_DAYS,
-  findBiggestSpendingDay,
-  findExtremeMonth,
   isMonthCovered,
   lastDayOfMonth,
   latestCoveredMonth,
@@ -35,6 +34,7 @@ function total(overrides: Partial<MonthlyTotal>): MonthlyTotal {
     incomeCents: 0,
     expenseCents: 0,
     transactionCount: 0,
+    expenseTransactionCount: 0,
     ...overrides,
   };
 }
@@ -185,30 +185,6 @@ describe('buildTrend', () => {
   });
 });
 
-describe('findExtremeMonth', () => {
-  const totals = [
-    total({ year: 2026, month: 1, incomeCents: 400000, expenseCents: 300000 }),
-    total({ year: 2026, month: 2, incomeCents: 900000, expenseCents: 850000 }),
-    total({ year: 2026, month: 3, incomeCents: 500000, expenseCents: 100000 }),
-  ];
-
-  it('highest income month', () => {
-    expect(findExtremeMonth(totals, 'income')).toMatchObject({ month: 2, incomeCents: 900000 });
-  });
-
-  it('highest spending month', () => {
-    expect(findExtremeMonth(totals, 'expense')).toMatchObject({ month: 2, expenseCents: 850000 });
-  });
-
-  it('best net month is the highest income-minus-expense, not the highest income', () => {
-    expect(findExtremeMonth(totals, 'net')).toMatchObject({ month: 3 });
-  });
-
-  it('no data at all returns null', () => {
-    expect(findExtremeMonth([], 'income')).toBeNull();
-  });
-});
-
 describe('buildCategoryBreakdown', () => {
   it('sorts largest first and computes percent of the month total', () => {
     const rows = [
@@ -244,21 +220,6 @@ describe('buildCategoryBreakdown', () => {
     const breakdown = buildCategoryBreakdown(rows, 2026, 1, CATEGORIES);
     expect(breakdown).toHaveLength(1);
     expect(breakdown[0]!.amountCents).toBe(5000);
-  });
-});
-
-describe('findBiggestSpendingDay', () => {
-  it('picks the highest-spend day', () => {
-    const day = findBiggestSpendingDay([
-      { day: 1, amountCents: 2000 },
-      { day: 14, amountCents: 9000 },
-      { day: 20, amountCents: 500 },
-    ]);
-    expect(day).toEqual({ day: 14, amountCents: 9000 });
-  });
-
-  it('an empty month has no biggest spending day, not a fabricated "day 1"', () => {
-    expect(findBiggestSpendingDay([])).toBeNull();
   });
 });
 
@@ -366,6 +327,8 @@ describe('compareToBaseline', () => {
       expenseCents: expense,
       netCents: income - expense,
       transactionCount: count,
+      expenseTransactionCount: count,
+      avgTransactionCents: count > 0 ? Math.round(expense / count) : null,
     };
   }
 
@@ -677,5 +640,66 @@ describe('countSpendingDays', () => {
       ]),
     ).toBe(2);
     expect(countSpendingDays([])).toBe(0);
+  });
+});
+
+describe('average transaction (2026-11-30)', () => {
+  it('is expenses over expense transactions, rounded to the cent, and null with none', () => {
+    expect(toMonthSummary(total({ expenseCents: 10_000, expenseTransactionCount: 3 })).avgTransactionCents).toBe(3_333);
+    expect(toMonthSummary(total({ expenseCents: 0, expenseTransactionCount: 0 })).avgTransactionCents).toBeNull();
+  });
+
+  it('compares with last month, where SMALLER is favorable', () => {
+    const now = toMonthSummary(total({ month: 2, expenseCents: 6_000, expenseTransactionCount: 2 }));
+    const before = toMonthSummary(total({ month: 1, expenseCents: 4_000, expenseTransactionCount: 2 }));
+    expect(compareToPreviousMonth(now, before)?.avgTransaction).toEqual({
+      deltaCents: 1_000,
+      deltaPercent: 50,
+      direction: 'unfavorable',
+    });
+  });
+
+  it('has no comparison when either month had no expense transactions', () => {
+    const now = toMonthSummary(total({ month: 2, expenseCents: 6_000, expenseTransactionCount: 2 }));
+    const empty = toMonthSummary(total({ month: 1, incomeCents: 5_000, transactionCount: 1 }));
+    expect(compareToPreviousMonth(now, empty)?.avgTransaction).toBeNull();
+  });
+
+  it('averages the baseline only over prior months that had expense transactions', () => {
+    const history = [
+      toMonthSummary(total({ month: 1, expenseCents: 2_000, expenseTransactionCount: 1 })),
+      // Income only: no average to contribute, must not count as $0.
+      toMonthSummary(total({ month: 2, incomeCents: 9_000, transactionCount: 1 })),
+      toMonthSummary(total({ month: 3, expenseCents: 4_000, expenseTransactionCount: 1 })),
+    ];
+    const now = toMonthSummary(total({ month: 4, expenseCents: 3_000, expenseTransactionCount: 1 }));
+    expect(compareToBaseline(now, history, 2026, 4)?.avgTransaction?.deltaCents).toBe(0);
+  });
+});
+
+describe('buildYearRecords', () => {
+  const rows = [
+    total({ year: 2025, month: 12, incomeCents: 99_000, expenseCents: 1 }),
+    total({ month: 1, incomeCents: 5_000, expenseCents: 4_000 }),
+    total({ month: 2, incomeCents: 8_000, expenseCents: 2_000 }),
+    total({ month: 3, incomeCents: 5_000, expenseCents: 9_000 }),
+    total({ month: 4, incomeCents: 50_000, expenseCents: 100 }),
+  ];
+
+  it("finds the selected year's records, ignoring other years and months past the newest", () => {
+    const records = buildYearRecords(rows, 2026, 3);
+    expect(records.highestIncome?.month).toBe(2);
+    expect(records.highestSpending?.month).toBe(3);
+    expect(records.lowestSpending?.month).toBe(2);
+    expect(records.bestNet?.month).toBe(2);
+  });
+
+  it('is all null for a year with no data', () => {
+    expect(buildYearRecords(rows, 2027, 12)).toEqual({
+      highestIncome: null,
+      highestSpending: null,
+      lowestSpending: null,
+      bestNet: null,
+    });
   });
 });

@@ -1503,6 +1503,11 @@ See `docs/FINANCE.md`, "Balances". Applied to production by the owner from the S
 
 No migration: `finance_categories.color` and `.icon` already existed.
 
+**Round 5, same day:** month and year views share one layout. Insights were removed; their record
+months moved to the year view, scoped to the year. Average transaction (with comparisons) replaces
+Moved to savings on both views. The year view gained a money flow and a 12-month calendar. No
+migration.
+
 ## ▶ RESUME HERE
 
 **State as of 2026-10-18:** `feat/games-simplify` carries the Games simplification above, pushed and

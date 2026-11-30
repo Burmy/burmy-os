@@ -6,7 +6,7 @@ import {
   FinanceDashboard,
   type FinanceDashboardProps,
 } from '@/features/finance/dashboard/finance-dashboard';
-import { buildSpendingCalendar } from '@/server/finance/spending-calendar';
+import { buildSpendingCalendar, buildYearCalendar } from '@/server/finance/spending-calendar';
 
 /**
  * WHY THIS FILE EXISTS.
@@ -47,6 +47,9 @@ const summary = {
   expenseCents: 512_345,
   netCents: 127_655,
   transactionCount: 96,
+  expenseTransactionCount: 71,
+  // 512,345 ÷ 71, rounded to the cent.
+  avgTransactionCents: 7_216,
 };
 
 function props(overrides: Partial<FinanceDashboardProps> = {}): FinanceDashboardProps {
@@ -68,26 +71,14 @@ function props(overrides: Partial<FinanceDashboardProps> = {}): FinanceDashboard
     summary,
     comparison: null,
     baseline: null,
-    movedToSavingsCents: 125_000,
     avgDailySpendingCents: 16_527,
-    avgTransactionCents: 5_337,
     spendingDays: { days: 18, of: 31 },
-    expenseTransactionCount: 71,
     trend: [],
     categoryBreakdown: [],
     appearances: {},
     moneyFlow: null,
     spendingCalendar: buildSpendingCalendar(2026, 7, []),
     topExpenses: [],
-    insights: {
-      largestExpense: null,
-      largestIncome: null,
-      topCategory: null,
-      biggestSpendingDay: null,
-      highestIncomeMonth: null,
-      highestSpendingMonth: null,
-      bestNetMonth: null,
-    },
     ytd: {
       summary: {
         year: 2026,
@@ -99,10 +90,18 @@ function props(overrides: Partial<FinanceDashboardProps> = {}): FinanceDashboard
         savingsRatePercent: 19.9,
         highestSpendingMonth: null,
       },
-      movedToSavingsCents: 700_000,
       expenseTransactionCount: 512,
       trend: [],
       annualCategories: [],
+      moneyFlow: null,
+      calendar: buildYearCalendar(
+        [
+          { month: 1, expenseCents: 400_000 },
+          { month: 7, expenseCents: 512_345 },
+        ],
+        7,
+      ).months,
+      records: { highestIncome: null, highestSpending: null, lowestSpending: null, bestNet: null },
     },
     ...overrides,
   };
@@ -286,25 +285,62 @@ describe('FinanceDashboard — year view', () => {
   });
 });
 
-describe('FinanceDashboard — Moved to savings (2026-11-30)', () => {
-  it('replaces Savings rate on the month view', () => {
+describe('FinanceDashboard — round 4 layout (2026-11-30)', () => {
+  it('shows Average transaction where Moved to savings was, and no Insights', () => {
     render(<FinanceDashboard {...props()} />);
-    expect(screen.getByText('Moved to savings')).toBeInTheDocument();
-    expect(screen.getByText('$1,250.00')).toBeInTheDocument();
-    expect(screen.getByText('Transferred to your own accounts')).toBeInTheDocument();
-    expect(screen.queryByText('Savings rate')).not.toBeInTheDocument();
+    expect(screen.getByText('Avg. transaction')).toBeInTheDocument();
+    expect(screen.getByText('$72.16')).toBeInTheDocument();
+    expect(screen.queryByText('Moved to savings')).not.toBeInTheDocument();
+    expect(screen.queryByText('Insights')).not.toBeInTheDocument();
+    expect(screen.queryByText('Largest income')).not.toBeInTheDocument();
   });
 
-  it('shows the year figure on the year view', async () => {
+  it('compares the average transaction with last month and the 12-month average', () => {
+    const metric = { deltaCents: 1_000, deltaPercent: 16.1, direction: 'unfavorable' as const };
+    const comparison = { income: metric, expense: metric, net: metric, avgTransaction: metric };
+    render(<FinanceDashboard {...props({ comparison, baseline: comparison })} />);
+    // Four metrics × (vs Jun + vs 12-mo avg).
+    expect(screen.getAllByText(/vs Jun/)).toHaveLength(4);
+    expect(screen.getAllByText(/vs 12-mo avg/)).toHaveLength(4);
+  });
+
+  it('drops YTD moved to savings from the year view', async () => {
     render(<FinanceDashboard {...props()} />);
     await openYearView();
-    expect(screen.getByText('YTD moved to savings')).toBeInTheDocument();
-    expect(screen.getByText('$7,000.00')).toBeInTheDocument();
+    expect(screen.queryByText('YTD moved to savings')).not.toBeInTheDocument();
+    expect(screen.getByText('Avg. transaction')).toBeInTheDocument();
   });
 
-  it('says when nothing moved', () => {
-    render(<FinanceDashboard {...props({ movedToSavingsCents: 0 })} />);
-    expect(screen.getByText('Nothing moved')).toBeInTheDocument();
+  it('shows the year as month tiles, each opening that month, future months inert', async () => {
+    render(<FinanceDashboard {...props()} />);
+    await openYearView();
+    const july = screen.getByRole('link', { name: 'Jul 2026: $5,123.45' });
+    expect(july).toHaveAttribute('href', '/finance/monthly?year=2026&month=7');
+    // August is past the newest import: drawn, but not a link.
+    expect(screen.queryByRole('link', { name: /^Aug 2026/ })).not.toBeInTheDocument();
+  });
+
+  it("lists the selected year's record months", async () => {
+    render(
+      <FinanceDashboard
+        {...props({
+          ytd: {
+            ...props().ytd,
+            records: {
+              highestIncome: { ...summary, month: 3, incomeCents: 900_000 },
+              highestSpending: null,
+              lowestSpending: null,
+              bestNet: null,
+            },
+          },
+        })}
+      />,
+    );
+    await openYearView();
+    expect(screen.getByText('Records this year')).toBeInTheDocument();
+    expect(screen.getByText('Highest-income month')).toBeInTheDocument();
+    expect(screen.getByText('$9,000.00')).toBeInTheDocument();
+    expect(screen.getByText('Mar 2026')).toBeInTheDocument();
   });
 });
 
@@ -315,31 +351,6 @@ describe('FinanceDashboard — the full rows of cards (2026-10-19)', () => {
     expect(screen.getByText('71')).toBeInTheDocument();
     expect(screen.getByText('Days with spending')).toBeInTheDocument();
     expect(screen.getByText('18 of 31')).toBeInTheDocument();
-  });
-
-  it('shows Largest income as a positive figure from the raw negative row', () => {
-    render(
-      <FinanceDashboard
-        {...props({
-          insights: {
-            ...props().insights,
-            largestIncome: {
-              id: 'i1',
-              transactionDate: '2026-07-01',
-              normalizedMerchant: 'Payroll',
-              originalDescription: 'PAYROLL DEP',
-              categoryName: null,
-              amountCents: -123_456,
-              displayName: 'Payroll',
-            },
-          },
-        })}
-      />,
-    );
-    expect(screen.getByText('Largest income')).toBeInTheDocument();
-    expect(screen.getByText('Payroll')).toBeInTheDocument();
-    expect(screen.getByText('$1,234.56')).toBeInTheDocument();
-    expect(screen.queryByText('-$1,234.56')).not.toBeInTheDocument();
   });
 
   it('shows eight year cards, Avg. daily spending, Expense transactions and Months imported included', async () => {

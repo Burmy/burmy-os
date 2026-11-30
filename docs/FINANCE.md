@@ -1486,3 +1486,33 @@ doesn't match), and the color from `sort_order` across the sixteen `--chart-cat-
 automatic color moves when categories are reordered; a picked one never does. Sixteen hues cannot all
 be told apart, so a color always travels with the category's name, and usually its icon. The
 uncategorized bucket and "Other" roll-ups are neutral gray.
+
+### Round 5 (same day): one shape for both views; Insights removed
+
+The owner looked at both views on real data and asked for them to be simpler.
+
+**Both views now share one shape:** eight cards, Income vs Expenses, category bars beside a calendar,
+then "Where the money went". The month view ends with its largest expenses; the year view ends with
+its record months.
+
+**Insights are gone.** Each of the eight cards repeated something already on the page: the largest
+expense is the top row of the expenses table, the top category is the first bar, and the biggest
+day is the darkest calendar square. The three record months moved to the year view as **"Records
+this year"** (`buildYearRecords`): highest income, highest spending, lowest spending and best net.
+They are scoped to the selected year and its months with data, and a tie goes to the earlier month.
+`findExtremeMonth`, `findBiggestSpendingDay` and `getLargestIncomeForMonth` were deleted with them.
+
+**Moved to savings left the cards.** The owner moves the same amount every month, so the card said
+nothing. It is still a band in the money flow. **Average transaction** took its place, on both
+views:
+- It is expenses ÷ expense transactions, rounded to the cent.
+- `MonthlyTotal.expenseTransactionCount` counts the same non-income rows as `expenseCents`.
+- On the month view it carries both comparisons. Smaller is favorable.
+- The 12-month baseline averages only prior months that had expense transactions, the same rule as
+  the other baselines.
+
+**The year view gained a money flow and a calendar of months.** The money flow uses YTD income, the
+year's category bars and the year's moved-to-savings. The calendar has twelve tiles; a tile opens
+that month's dashboard and switches the toggle back to Month. Month tiles are shaded **from the
+cheapest month to the dearest**, not from $0 like the days. Monthly totals differ by a few tens of
+percent, so a scale from zero put every tile on the darkest step, which was seen on screen.

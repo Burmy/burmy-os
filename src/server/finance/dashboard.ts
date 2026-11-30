@@ -56,6 +56,9 @@ export interface MonthSummary {
   readonly expenseCents: number;
   readonly netCents: number;
   readonly transactionCount: number;
+  readonly expenseTransactionCount: number;
+  /** Expenses ÷ expense transactions, whole cents; `null` for a month with none (never a fabricated $0.00 average). */
+  readonly avgTransactionCents: number | null;
 }
 
 /** Plain subtraction of two non-negative integers never produces `-0` in JS (unlike negation) — no zero-guard needed here, unlike `grid.ts`'s own `-incomeCentsRaw`. */
@@ -67,6 +70,9 @@ export function toMonthSummary(row: MonthlyTotal): MonthSummary {
     expenseCents: row.expenseCents,
     netCents: row.incomeCents - row.expenseCents,
     transactionCount: row.transactionCount,
+    expenseTransactionCount: row.expenseTransactionCount,
+    avgTransactionCents:
+      row.expenseTransactionCount > 0 ? Math.round(row.expenseCents / row.expenseTransactionCount) : null,
   };
 }
 
@@ -105,6 +111,8 @@ export interface MonthComparison {
   readonly income: MetricComparison;
   readonly expense: MetricComparison;
   readonly net: MetricComparison;
+  /** `null` when either side has no expense transactions to average. Smaller is favorable. */
+  readonly avgTransaction: MetricComparison | null;
 }
 
 function compareMetric(
@@ -139,6 +147,10 @@ export function compareToPreviousMonth(
     income: compareMetric(current.incomeCents, previous.incomeCents, true),
     expense: compareMetric(current.expenseCents, previous.expenseCents, false),
     net: compareMetric(current.netCents, previous.netCents, true),
+    avgTransaction:
+      current.avgTransactionCents === null || previous.avgTransactionCents === null
+        ? null
+        : compareMetric(current.avgTransactionCents, previous.avgTransactionCents, false),
   };
 }
 
@@ -191,6 +203,11 @@ export function compareToBaseline(
 
   const mean = (pick: (entry: MonthSummary) => number): number =>
     Math.round(priors.reduce((total, entry) => total + pick(entry), 0) / priors.length);
+  // Averaged over the prior months that HAD expense transactions — the same
+  // rule as above: a month with nothing to average is not an average of $0.
+  const priorAverages = priors
+    .map((entry) => entry.avgTransactionCents)
+    .filter((value): value is number => value !== null);
 
   return {
     income: compareMetric(
@@ -208,6 +225,14 @@ export function compareToBaseline(
       mean((e) => e.netCents),
       true,
     ),
+    avgTransaction:
+      current.avgTransactionCents === null || priorAverages.length === 0
+        ? null
+        : compareMetric(
+            current.avgTransactionCents,
+            Math.round(priorAverages.reduce((total, value) => total + value, 0) / priorAverages.length),
+            false,
+          ),
   };
 }
 
@@ -268,27 +293,6 @@ export function buildTrend(
   return points.reverse();
 }
 
-/** The single highest/lowest month by one metric, across all-time data — `null` when there is no data at all. */
-export function findExtremeMonth(
-  monthlyTotals: readonly MonthlyTotal[],
-  metric: 'income' | 'expense' | 'net',
-): MonthSummary | null {
-  if (monthlyTotals.length === 0) return null;
-
-  const value = (row: MonthlyTotal): number =>
-    metric === 'income'
-      ? row.incomeCents
-      : metric === 'expense'
-        ? row.expenseCents
-        : row.incomeCents - row.expenseCents;
-
-  const best = monthlyTotals.reduce(
-    (max, row) => (value(row) > value(max) ? row : max),
-    monthlyTotals[0]!,
-  );
-  return toMonthSummary(best);
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Category breakdown
 // ─────────────────────────────────────────────────────────────────────────────
@@ -334,26 +338,6 @@ export function buildCategoryBreakdown(
       percentOfExpenses: totalExpenseCents === 0 ? 0 : (row.amountCents / totalExpenseCents) * 100,
     }))
     .sort((a, b) => b.amountCents - a.amountCents);
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Daily spending
-// ─────────────────────────────────────────────────────────────────────────────
-
-export interface BiggestSpendingDay {
-  readonly day: number;
-  readonly amountCents: number;
-}
-
-/** `null` when the month has no spending at all — never a fabricated "day 1, $0". */
-export function findBiggestSpendingDay(
-  dailyTotals: readonly { readonly day: number; readonly amountCents: number }[],
-): BiggestSpendingDay | null {
-  if (dailyTotals.length === 0) return null;
-  return dailyTotals.reduce(
-    (max, row) => (row.amountCents > max.amountCents ? row : max),
-    dailyTotals[0]!,
-  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -693,4 +677,43 @@ export function countSpendingDays(
   dailyTotals: readonly { readonly day: number; readonly amountCents: number }[],
 ): number {
   return dailyTotals.filter((row) => row.amountCents > 0).length;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Year records — the selected year's standout months
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface YearRecords {
+  readonly highestIncome: MonthSummary | null;
+  readonly highestSpending: MonthSummary | null;
+  readonly lowestSpending: MonthSummary | null;
+  readonly bestNet: MonthSummary | null;
+}
+
+/**
+ * The selected year's record months (owner request, 2026-11-30: the all-time
+ * "Insights" moved to the year view, scoped to the year shown). Only months
+ * with data count — `getMonthlyTotalsAllTime` returns no row for a month
+ * with no transactions — and only those up to `monthsElapsed`, matching the
+ * year's stat cards. Ties go to the earlier month.
+ */
+export function buildYearRecords(
+  monthlyTotals: readonly MonthlyTotal[],
+  year: number,
+  monthsElapsed: number,
+): YearRecords {
+  const rows = monthlyTotals.filter((row) => row.year === year && row.month <= monthsElapsed);
+  const pick = (value: (row: MonthlyTotal) => number, highest: boolean): MonthSummary | null => {
+    if (rows.length === 0) return null;
+    const winner = rows.reduce((best, row) =>
+      highest ? (value(row) > value(best) ? row : best) : value(row) < value(best) ? row : best,
+    );
+    return toMonthSummary(winner);
+  };
+  return {
+    highestIncome: pick((row) => row.incomeCents, true),
+    highestSpending: pick((row) => row.expenseCents, true),
+    lowestSpending: pick((row) => row.expenseCents, false),
+    bestNet: pick((row) => row.incomeCents - row.expenseCents, true),
+  };
 }

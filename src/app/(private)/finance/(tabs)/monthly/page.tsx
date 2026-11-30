@@ -10,7 +10,6 @@ import {
   getAccountCoverage,
   getCategoryTotalsForWindow,
   getDailyTotalsForMonth,
-  getLargestIncomeForMonth,
   getMovedToSavings,
   getMonthlyGridAggregates,
   getMonthlyTotalsAllTime,
@@ -32,8 +31,7 @@ import {
   computeAverageDailySpending,
   computeYtdSummary,
   daysInMonth,
-  findBiggestSpendingDay,
-  findExtremeMonth,
+  buildYearRecords,
   monthRange,
   previousMonth,
   toMonthSummary,
@@ -49,7 +47,7 @@ import {
 import { categoryAppearanceMap } from '@/server/finance/category-appearance';
 import { buildMoneyFlow } from '@/server/finance/money-flow';
 import { cents, format } from '@/server/finance/money';
-import { buildSpendingCalendar } from '@/server/finance/spending-calendar';
+import { buildSpendingCalendar, buildYearCalendar } from '@/server/finance/spending-calendar';
 
 export const metadata: Metadata = { title: 'Finance — Burmy' };
 
@@ -133,7 +131,6 @@ export default async function MonthlyPage({
     categoryTotals,
     dailyTotals,
     topExpenses,
-    largestIncome,
     yearCategoryTotals,
     hiddenGridColumnIds,
     movedToSavings,
@@ -149,7 +146,6 @@ export default async function MonthlyPage({
     getCategoryTotalsForWindow(owner.userId, categoryWindowStart, categoryWindowEnd),
     getDailyTotalsForMonth(owner.userId, year, month),
     getTopExpensesForMonth(owner.userId, year, month, 8),
-    getLargestIncomeForMonth(owner.userId, year, month),
     // Same query as `categoryTotals` above, just parameterized with the FULL
     // calendar year — the Year Overview's category bars read this.
     getCategoryTotalsForWindow(owner.userId, `${year}-01-01`, `${year + 1}-01-01`),
@@ -175,6 +171,7 @@ export default async function MonthlyPage({
     incomeCents: 0,
     expenseCents: 0,
     transactionCount: 0,
+    expenseTransactionCount: 0,
   };
   const summary = toMonthSummary(selectedTotal);
 
@@ -200,10 +197,6 @@ export default async function MonthlyPage({
     summary.expenseCents,
     daysInMonth(year, month),
   );
-
-  const selectedGridRow = grid.rows[month - 1];
-  const expenseTxnCount = selectedGridRow?.totalExpenditureTxnCount ?? 0;
-  const avgTransactionCents = expenseTxnCount > 0 ? summary.expenseCents / expenseTxnCount : null;
 
   // ── Statement coverage ──────────────────────────────────────────────────
   // See `AccountCoverage` in `server/finance/dashboard.ts` for the rule and
@@ -247,19 +240,8 @@ export default async function MonthlyPage({
     maxCategories: 7,
   });
   const spendingCalendar = buildSpendingCalendar(year, month, dailyTotals);
-  const biggestSpendingDay = findBiggestSpendingDay(dailyTotals);
 
   const spendingDays = { days: countSpendingDays(dailyTotals), of: daysInMonth(year, month) };
-
-  const insights = {
-    largestExpense: topExpenses[0] ?? null,
-    largestIncome,
-    topCategory: categoryBreakdown[0] ?? null,
-    biggestSpendingDay,
-    highestIncomeMonth: findExtremeMonth(monthlyTotals, 'income'),
-    highestSpendingMonth: findExtremeMonth(monthlyTotals, 'expense'),
-    bestNetMonth: findExtremeMonth(monthlyTotals, 'net'),
-  };
 
   // Year Overview reports on every month WITH DATA — through the newest
   // imported month of the selected year (a past year reads as all 12). It
@@ -298,6 +280,19 @@ export default async function MonthlyPage({
     coveredYearCategoryTotals,
     year,
     categoryMetaForBreakdown,
+  );
+  // The year in and out (2026-11-30): the same arrangement as the month's
+  // money flow, from the year's own figures — the YTD income card, the year's
+  // category bars and the year's moved-to-savings.
+  const ytdMoneyFlow = buildMoneyFlow({
+    incomeCents: ytdSummary.incomeCents,
+    categories: annualCategories,
+    movedToSavingsCents: movedToSavings.yearCents,
+    maxCategories: 7,
+  });
+  const yearCalendar = buildYearCalendar(
+    grid.rows.map((row) => ({ month: row.month, expenseCents: row.totalExpenditureCents })),
+    ytdMonthsElapsed,
   );
 
   // The "Transactions" toolbar button was removed once Transactions became
@@ -374,24 +369,22 @@ export default async function MonthlyPage({
             summary={summary}
             comparison={comparison}
             baseline={baseline}
-            movedToSavingsCents={movedToSavings.byMonth.get(month) ?? 0}
             avgDailySpendingCents={avgDailySpendingCents}
-            avgTransactionCents={avgTransactionCents}
             spendingDays={spendingDays}
-            expenseTransactionCount={expenseTxnCount}
             trend={trend}
             categoryBreakdown={categoryBreakdown}
             appearances={appearances}
             moneyFlow={moneyFlow}
             spendingCalendar={spendingCalendar}
             topExpenses={topExpenses}
-            insights={insights}
             ytd={{
               summary: ytdSummary,
-              movedToSavingsCents: movedToSavings.yearCents,
               expenseTransactionCount: ytdExpenseTransactionCount,
               trend: ytdTrend,
               annualCategories,
+              moneyFlow: ytdMoneyFlow,
+              calendar: yearCalendar.months,
+              records: buildYearRecords(monthlyTotals, year, ytdMonthsElapsed),
             }}
           />
 

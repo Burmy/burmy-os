@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildSpendingCalendar } from '@/server/finance/spending-calendar';
+import { buildSpendingCalendar, buildYearCalendar } from '@/server/finance/spending-calendar';
 
 describe('buildSpendingCalendar', () => {
   it('lays the month out in Sunday-first weeks, padded at both ends', () => {
@@ -40,5 +40,34 @@ describe('buildSpendingCalendar', () => {
     ]);
     const days = weeks.flat().filter((cell) => cell !== null);
     expect(days[1]).toMatchObject({ amountCents: -2_000, level: 0 });
+  });
+});
+
+describe('buildYearCalendar', () => {
+  it('shades from the cheapest month to the dearest, leaving months past the newest import empty', () => {
+    const { months, maxCents } = buildYearCalendar(
+      [
+        { month: 1, expenseCents: 400_000 },
+        { month: 2, expenseCents: 100_000 },
+        { month: 3, expenseCents: 0 },
+        { month: 4, expenseCents: 900_000 },
+      ],
+      3,
+    );
+    expect(months).toHaveLength(12);
+    // April is past the newest month: it neither counts toward the scale nor shows.
+    expect(maxCents).toBe(400_000);
+    expect(months[3]).toEqual({ month: 4, expenseCents: 0, level: 0, hasData: false });
+    // Feb is the cheapest month with spending → 1; Mar spent nothing → 0.
+    expect(months.map((m) => m.level).slice(0, 3)).toEqual([4, 1, 0]);
+    expect(months[2]?.hasData).toBe(true);
+  });
+
+  it('spreads months that differ by only a few percent across the shades', () => {
+    const { months } = buildYearCalendar(
+      [400_000, 410_000, 420_000, 430_000].map((expenseCents, index) => ({ month: index + 1, expenseCents })),
+      4,
+    );
+    expect(months.slice(0, 4).map((m) => m.level)).toEqual([1, 2, 3, 4]);
   });
 });

@@ -58,3 +58,51 @@ function levelFor(amountCents: number, maxCents: number): CalendarDay['level'] {
   const level = Math.ceil(Math.sqrt(amountCents / maxCents) * 4);
   return Math.min(4, Math.max(1, level)) as CalendarDay['level'];
 }
+
+export interface CalendarMonth {
+  readonly month: number;
+  readonly expenseCents: number;
+  /** 0 (nothing spent), then 1 (the year's cheapest month) to 4 (its dearest). */
+  readonly level: CalendarDay['level'];
+  /** False for months past the newest imported one — nothing to open yet. */
+  readonly hasData: boolean;
+}
+
+/**
+ * The year as twelve month tiles (owner request, 2026-11-30). `expenseCents`
+ * per month comes from the grid's Total Expenditure, already summed by SQL.
+ * Months after `monthsWithData` are marked empty, so a half-finished year does
+ * not show December as a month of zero spending.
+ *
+ * SHADED FROM THE CHEAPEST MONTH TO THE DEAREST, not from zero like the days.
+ * Months rarely differ by more than a few tens of percent, so on a scale from
+ * $0 every one of them landed on the darkest step and the calendar said
+ * nothing (seen on screen with eleven months at 82–100% of the biggest). Here
+ * the cheapest month with spending is level 1 and the dearest level 4; a month
+ * with nothing spent is still level 0.
+ */
+export function buildYearCalendar(
+  months: readonly { readonly month: number; readonly expenseCents: number }[],
+  monthsWithData: number,
+): { readonly months: readonly CalendarMonth[]; readonly maxCents: number } {
+  const byMonth = new Map(months.map((row) => [row.month, row.expenseCents]));
+  const spent = months
+    .filter((row) => row.month <= monthsWithData && row.expenseCents > 0)
+    .map((row) => row.expenseCents);
+  const maxCents = Math.max(0, ...spent);
+  const minCents = spent.length > 0 ? Math.min(...spent) : 0;
+  const levelOf = (amountCents: number): CalendarDay['level'] => {
+    if (amountCents <= 0) return 0;
+    if (maxCents === minCents) return 4;
+    return (1 + Math.round(((amountCents - minCents) / (maxCents - minCents)) * 3)) as CalendarDay['level'];
+  };
+  return {
+    maxCents,
+    months: Array.from({ length: 12 }, (_, index) => {
+      const month = index + 1;
+      const hasData = month <= monthsWithData;
+      const expenseCents = hasData ? (byMonth.get(month) ?? 0) : 0;
+      return { month, expenseCents, level: hasData ? levelOf(expenseCents) : 0, hasData };
+    }),
+  };
+}
