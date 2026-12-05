@@ -7,7 +7,7 @@ import { useContext, useState } from 'react';
 import { FoilCard } from '@/components/games/foil-card';
 import type { GotyYear } from '@/server/games/goty';
 import { GamePanelContext } from '../panel/game-panel-context';
-import { GotyFrame } from './goty-frame';
+import { GotyFace } from './goty-face';
 import { GotyPicker } from './goty-picker';
 
 /**
@@ -18,18 +18,18 @@ import { GotyPicker } from './goty-picker';
  *
  * Like the library gallery, a card is the cover art with no title, platform
  * or hours on it. What makes it a Game of the Year card is its material: the
- * library's tilt-and-glare `FoilCard` with a gold foil on hover, a thick
- * bevelled gold frame, and a gold "GOTY 2025" plaque set into the frame's
- * bottom edge (`GotyFrame`). The plaque is the one piece of text, because a
- * wall of covers is unreadable without knowing which year each one is. The
- * title lives in `aria-label` and the native `title` tooltip.
+ * library's tilt-and-glare `FoilCard` with a gold foil on hover, and a gold
+ * card face (`GotyFace`): the cover set into a window, and "GOTY 2025"
+ * engraved in a band along the bottom. The band is the one piece of text,
+ * because a wall of covers is unreadable without knowing which year each one
+ * is. The title lives in `aria-label` and the native `title` tooltip.
  *
  * - Bigger than the library's covers — always one column fewer than the
  *   library at the same width — because this page is the trophy shelf.
  * - A winner's card opens the game panel; changing or removing the pick
  *   happens there, so the card carries no menu.
  * - A year with no winner is a dashed slot of the same size with "Pick a
- *   game" and a muted plaque. (A face-down card back was tried and dropped.)
+ *   game" and the year, unengraved, where the band would be. (A face-down card back was tried and dropped.)
  * - A stale pick (no hours in its year any more) keeps its card and wears a
  *   small amber "!", explained on hover and in the panel.
  * ─────────────────────────────────────────────────────────────────────────────
@@ -111,6 +111,7 @@ function WinnerCard({ entry }: { readonly entry: GotyYear }): React.ReactElement
         className={CARD_BUTTON}
       >
         <FoilCard tone="goty" radiusClassName={CARD_RADIUS}>
+          <GotyFace year={entry.year}>
           <span className="bg-muted absolute inset-0 block">
             {winner.coverUrl === null ? (
               <span className="flex h-full flex-col items-center justify-center gap-1.5" aria-hidden>
@@ -130,11 +131,11 @@ function WinnerCard({ entry }: { readonly entry: GotyYear }): React.ReactElement
               />
             )}
           </span>
-          <GotyFrame year={entry.year} />
+          </GotyFace>
           {entry.stale ? (
             <span
               title={staleNote}
-              className="absolute top-4 right-4 z-20 flex size-6 items-center justify-center rounded-full bg-amber-500 text-sm font-bold text-black shadow-md"
+              className="absolute top-[calc(var(--goty-edge)+0.5rem)] right-[calc(var(--goty-edge)+0.5rem)] z-20 flex size-6 items-center justify-center rounded-full bg-amber-500 text-sm font-bold text-black shadow-md"
             >
               !
             </span>
@@ -162,7 +163,7 @@ function EmptySlot({
       >
         <Plus className="size-7" aria-hidden />
         <span className="text-sm font-medium">Pick a game</span>
-        <span aria-hidden className="goty-plaque goty-plaque--empty">
+        <span aria-hidden className="goty-band goty-band--empty">
           <span>GOTY {entry.year}</span>
         </span>
       </button>

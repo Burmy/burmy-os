@@ -8,7 +8,7 @@ import { FoilCard } from '@/components/games/foil-card';
 import { cn } from '@/lib/utils';
 import type { Game } from '@/server/db/games/games';
 import { formatReleaseCountdown } from '@/server/games/release-date';
-import { GotyFrame } from '../goty/goty-frame';
+import { GotyFace } from '../goty/goty-face';
 
 /**
  * One game in the gallery — THE COVER, AND NOTHING ELSE.
@@ -90,8 +90,8 @@ export const GameCard = memo(function GameCard({
   readonly memberCount?: number;
   /**
    * The year this game is the owner's Game of the Year (2026-12-04). Marked
-   * with the same bevelled gold frame and "GOTY 2025" plaque its Game of the
-   * Year card wears (`GotyFrame`), so the two read as the same object — the
+   * as the same gold card its Game of the Year card is (`GotyFace`, slim):
+   * the cover in a window, "GOTY 2025" engraved in a band below — the
    * FOURTH text exception on this card, after the countdown and collection
    * pills, and the owner's own choice. It combines with platinum's foil when
    * a game is both. Not a trophy glyph: the trophy already means platinum.
@@ -126,6 +126,34 @@ export const GameCard = memo(function GameCard({
       ? formatReleaseCountdown(game.releaseDate, game.releasePrecision, new Date())
       : null;
 
+  const art = (
+    <span className="bg-muted absolute inset-0 block">
+      {game.coverUrl === null ? (
+        // A letter tile rather than a lone floating icon — the game's own
+        // initial standing in for missing art, the convention plenty of
+        // apps use for a missing avatar. Decorative: the button's own
+        // `aria-label` and `title` carry the real name.
+        <span className="flex h-full flex-col items-center justify-center gap-1.5" aria-hidden>
+          <span className="text-muted-foreground/40 text-4xl font-semibold">
+            {game.title.trim().charAt(0).toUpperCase()}
+          </span>
+          <Gamepad2 className="text-muted-foreground/25 size-4" />
+        </span>
+      ) : (
+        <Image
+          src={game.coverUrl}
+          alt=""
+          fill
+          sizes="(max-width: 640px) 50vw, (max-width: 1536px) 25vw, 300px"
+          // Never the browser's own image drag — the gallery's drag runs
+          // on pointer events, which a native drag would cancel.
+          draggable={false}
+          className={cn('object-cover', wishlisted && 'opacity-75')}
+        />
+      )}
+    </span>
+  );
+
   return (
     <button
       type="button"
@@ -149,35 +177,18 @@ export const GameCard = memo(function GameCard({
     >
       <FoilCard
         tone={game.platinum ? 'platinum' : wishlisted ? 'wishlist' : null}
-        // A winner's thin gold frame needs a little more corner than the
-        // neighbouring covers for its inner corners to round (`.goty-frame`).
+        // A winner's gold card takes a little more corner than its neighbours.
         {...(gotyYear === null ? {} : { radiusClassName: 'rounded-lg' })}
       >
-        <span className="bg-muted absolute inset-0 block">
-          {game.coverUrl === null ? (
-            // A letter tile rather than a lone floating icon — the game's own
-            // initial standing in for missing art, the convention plenty of
-            // apps use for a missing avatar. Decorative: the button's own
-            // `aria-label` and `title` carry the real name.
-            <span className="flex h-full flex-col items-center justify-center gap-1.5" aria-hidden>
-              <span className="text-muted-foreground/40 text-4xl font-semibold">
-                {game.title.trim().charAt(0).toUpperCase()}
-              </span>
-              <Gamepad2 className="text-muted-foreground/25 size-4" />
-            </span>
-          ) : (
-            <Image
-              src={game.coverUrl}
-              alt=""
-              fill
-              sizes="(max-width: 640px) 50vw, (max-width: 1536px) 25vw, 300px"
-              // Never the browser's own image drag — the gallery's drag runs
-              // on pointer events, which a native drag would cancel.
-              draggable={false}
-              className={cn('object-cover', wishlisted && 'opacity-75')}
-            />
-          )}
-        </span>
+        {gotyYear === null ? (
+          art
+        ) : (
+          // The winner's cover sits in the slim gold Game of the Year card —
+          // the same object as on its own tab, in miniature.
+          <GotyFace year={gotyYear} slim>
+            {art}
+          </GotyFace>
+        )}
 
         {/* The countdown, top-left — opposite corner from the glyph so the two
             can never collide, and top because portrait box art carries its
@@ -195,13 +206,12 @@ export const GameCard = memo(function GameCard({
         {collectionLabel === null ? null : (
           <span
             aria-hidden
-            className={cn('absolute z-20 rounded-md bg-black/75 px-1.5 py-0.5 text-[0.6875rem] font-medium tracking-wide text-white uppercase', gotyYear === null ? 'top-2 left-2' : 'top-3 left-3')}
+            className={cn('absolute z-20 rounded-md bg-black/75 px-1.5 py-0.5 text-[0.6875rem] font-medium tracking-wide text-white uppercase', gotyYear === null ? 'top-2 left-2' : 'top-[calc(var(--goty-edge)+0.5rem)] left-[calc(var(--goty-edge)+0.5rem)]')}
           >
             {collectionLabel}
           </span>
         )}
 
-        {gotyYear === null ? null : <GotyFrame year={gotyYear} />}
 
         {/* A SOLID mark, not an outline in a black puck. The puck was there to
             keep a thin 14px outline legible against arbitrary box art, but it
@@ -215,7 +225,7 @@ export const GameCard = memo(function GameCard({
         {game.platinum ? (
           <span
             aria-hidden
-            className={cn('absolute z-20 text-slate-100 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]', gotyYear === null ? 'right-2 bottom-2' : 'right-3 bottom-3')}
+            className={cn('absolute z-20 text-slate-100 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]', gotyYear === null ? 'right-2 bottom-2' : 'right-[calc(var(--goty-edge)+0.5rem)] bottom-[calc(var(--goty-band)+0.5rem)]')}
           >
             <Trophy className="size-5" fill="currentColor" strokeWidth={1.5} />
           </span>

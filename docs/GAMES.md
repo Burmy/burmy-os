@@ -670,25 +670,25 @@ The owner's pick of one game per year (2026-12-04), on its own tab: `/games/goty
   year, the pick stays. Nothing the owner chose disappears without them seeing it.
   - The card wears a small amber "!", and hovering it says "No longer played in {year}".
   - The game panel says the same, next to Change.
-- **The card is a trading card, and nothing else.** This is the third pass, after the owner rejected
-  a title-and-stats card and then a hairline-framed card with a floating stamp. The current version
-  (2026-12-04):
-  - It is the cover art on the library's `FoilCard` with the same tilt and glare. A GOLD foil tone
-    (`data-foil='goty'`) appears on hover only. At rest, its scanlines read as stripes over the art.
-  - It has a bevelled gold frame. `.goty-frame` is a gradient ring masked to the border band, and
-    `.goty-bevel` adds the light/dark edges and the dark line where the frame meets the art.
-  - The mask keeps the PADDING box, so the ring's inner corners round off instead of meeting the art
-    square. The inner radius is the card's radius minus the frame width, which is why these cards
-    use a larger, card-relative radius than the library's `rounded-md` (`FoilCard`'s
-    `radiusClassName`).
-  - A gold "GOTY 2025" plaque is set into the frame's bottom edge (`.goty-plaque`). Its dark
-    lettering sits on a plate kept light top to bottom so it stays legible. The year in progress is
-    not marked.
-  - All three are `GotyFrame`.
-  - Frame width, plaque size and corner radius scale with the card itself, in `cqi` against
-    `.goty-sized`, rather than fixed pixels. The same card is about 170px wide on a phone and about
-    640px on the wall.
-  - The plaque is the only text. The title lives in the accessible name and the `title` tooltip.
+- **The card is a trading card, and nothing else.** This is the fourth pass (2026-12-04). The owner
+  rejected, in turn: a title-and-stats card; a hairline frame with a floating stamp; and a bevelled
+  frame with a tab plaque that "kinda looks AI built".
+  - **Card face.** The card is a gold card face (`GotyFace`, `.goty-face`), lit from above only:
+    light at the top, slightly deeper at the bottom.
+  - **Art window.** The cover sits in a window cut into it (`.goty-window`), which has its own radius,
+    so all four inner corners round. A dark cut line and a faint light lip make the window read as
+    recessed.
+  - **Name band.** "GOTY 2025" is engraved in a band along the bottom (`.goty-band`), the way a
+    trading card carries its name strip. The year in progress is not marked.
+  - **What was dropped, and why:**
+    - A many-stop diagonal gradient on the frame scattered light patches that no light source makes.
+    - Per-side "bevel" border colours drew mitred seams at the corners.
+    - A plaque tab on the art read as a sticker.
+  - **Sizing.** Edge, band, radius and type scale with the card itself, in `cqi` against
+    `.goty-sized`.
+  - **Hover sheen.** It is a soft band of gold light, on hover only, sliding over the gold and the art
+    alike. Platinum's 1px scanline texture, first reused here, drew vertical lines over the whole card.
+  - The band is the only text. The title lives in the accessible name and the `title` tooltip.
 - **Bigger than library covers.** The wall always has ONE COLUMN FEWER than the library at the same
   container width, with a minimum of two.
   - A fixed 400px minimum was tried and landed on the same count as the library at common widths.
@@ -703,8 +703,8 @@ The owner's pick of one game per year (2026-12-04), on its own tab: `/games/goty
     picker.
   - The panel's own data only carries `{ year, stale }`. The stale check's three reads run only
     for a game that IS a winner.
-- **The library cover** of a winner wears the same plaque and a THINNER frame (`.goty-slim`, 3–4px),
-  on the owner's request. This is the library card's fourth text exception. It combines with
+- **The library cover** of a winner is the same gold card, slim (`.goty-slim`): a 3–5px edge and a
+  smaller band, on the owner's request. This is the library card's fourth text exception. It combines with
   platinum's foil, and the corner marks step inside the frame.
 - **Code.** The domain logic is in `src/server/games/goty.ts`, the DAL in
   `src/server/db/games/goty.ts` and the actions in `src/features/games/goty-actions.ts`.

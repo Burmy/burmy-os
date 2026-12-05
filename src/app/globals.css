@@ -540,171 +540,140 @@ button:not(:disabled) {
   /* ── Game of the Year: warm gold, the prize metal ──────────────────────────
      Different in KIND from both others (owner, 2026-12-04): platinum is a
      muted prism, wishlist a hueless frost, and the one card a year the owner
-     crowns is gold. Same two-gradient parallax as platinum — the foil slides
-     against the glare — over a narrow band of gold hues only.
+     crowns is gold. The same parallax as platinum (the sheen slides against
+     the glare), but as a soft band of gold light rather than a textured foil.
 
-     HOVER ONLY, unlike the other two (owner, revising the first pass): at rest
-     its fine scanline layer read as stripes over the art. The thick gold frame
-     already marks the card at rest, so the foil does not have to. */
+     HOVER ONLY, unlike the other two (owner, revising the first pass). The
+     gold card face already marks the card at rest, so the foil does not have
+     to. */
   .foil-card[data-foil='goty'] .foil-card__shine {
-    background-image:
-      repeating-linear-gradient(
-        115deg,
-        hsl(45 85% 58%) 0%,
-        hsl(36 80% 40%) 7%,
-        hsl(50 95% 74%) 14%,
-        hsl(33 75% 36%) 21%,
-        hsl(45 85% 58%) 28%
-      ),
-      repeating-linear-gradient(
-        90deg,
-        hsl(0 0% 0%) 0px,
-        hsl(0 0% 0%) 1px,
-        hsl(0 0% 40%) 1px,
-        hsl(0 0% 40%) 2px
-      );
-    background-position:
-      calc(100% - var(--background-x)) calc(100% - var(--background-y)),
-      center center;
-    mix-blend-mode: color-dodge;
-    filter: brightness(0.8) contrast(1.6) saturate(1.1);
-    opacity: calc(var(--card-opacity) * 0.8);
+    /* ONE soft band of gold light, no scanline layer: platinum's 1px
+       scanline texture, reused here at first, drew fine vertical lines over
+       the whole card — the gold face included — on hover. */
+    background-image: repeating-linear-gradient(
+      115deg,
+      transparent 0%,
+      hsl(46 90% 70% / 0.55) 9%,
+      hsl(50 100% 88% / 0.85) 12%,
+      hsl(46 90% 70% / 0.55) 15%,
+      transparent 24%
+    );
+    background-size: 380% 380%;
+    background-position: calc(100% - var(--background-x)) calc(100% - var(--background-y));
+    mix-blend-mode: soft-light;
+    opacity: calc(var(--card-opacity) * 0.9);
   }
 
-  /* ── The Game of the Year frame and plaque ─────────────────────────────────
-     Worn by the card on /games/goty AND by the winner's library cover (owner,
-     2026-12-04, third pass). Three layers, all inside the FoilCard rotator so
-     they tilt with the art:
+  /* ── The Game of the Year card face ────────────────────────────────────────
+     A gold card with the cover set into a window and the year engraved in a
+     band along the bottom — a trading card's name strip (owner, 2026-12-04,
+     fourth pass). What the earlier passes got wrong, so they are not repeated:
 
-       .goty-frame   a ring of brushed gold, painted as a gradient over the
-                     border box and masked down to the border band. The mask
-                     keeps PADDING-box, not content-box: the padding box's
-                     corners follow the inner border radius, so the ring's
-                     inner corners round off instead of meeting the art square
-                     (the owner's "fix the inner corners"). That inner radius
-                     is the outer radius minus the border width, which is why
-                     the cards these sit on use a larger corner radius.
-       .goty-bevel   the same width as a translucent border, light on the top
-                     and left, dark on the bottom and right, which makes the
-                     ring read as raised metal. Its inset shadow is the fine
-                     dark line where the frame meets the art, and it follows
-                     the same rounded inner edge.
-       .goty-plaque  a gold plate set INTO the bottom edge of the frame:
-                     flush with the card's bottom, top corners rounded, dark
-                     engraved capitals.
+     - A many-stop DIAGONAL gradient on the frame: it scattered bright and dark
+       patches round the ring that no light source would make, and read as
+       generated ("kinda looks AI built"). The gold here is lit from ABOVE
+       only, light to slightly deeper top to bottom, so the whole face reads as
+       one piece of metal.
+     - Per-side coloured "bevel" borders: their mitred corners drew diagonal
+       seams at every corner.
+     - A plaque tab on top of the art: it read as a sticker. The band is part
+       of the card, and the art stops above it.
+     - A ring overlaid on full-bleed art with `rounded-md`: its inner corners
+       met the art square. The art now sits in its own window with its own
+       radius, so all four inner corners round.
 
-     EVERYTHING SCALES WITH THE CARD (cqi, against `.goty-sized`, the card
-     itself), rather than fixed pixels plus a breakpoint: the same card is
-     ~170px on a phone, ~400px in the library and ~640px on the wall. A fixed
-     13px plaque was unreadable on the big card and covered the art on the
-     small one. `.goty-slim` is the library's thinner frame.
+     .goty-face    the card body: gold, a crisp highlight along the top edge
+                   and a fine darker outline.
+     .goty-window  the art, inset by the edge on three sides and by the band
+                   at the bottom; a dark cut line round it, and a faint light
+                   lip under its bottom edge, so it reads as recessed.
+     .goty-band    the engraved year, centred in the band.
 
-     Colours are fixed, not themed: this is a printed, metal object and looks
+     Every size is in `cqi` of the card itself (`.goty-sized`), so one card
+     reads the same at ~170px on a phone, ~400px in the library and ~640px on
+     the wall. Colours are fixed, not themed: a printed, metal object looks
      the same in light and dark mode. */
   .goty-sized {
     container-type: inline-size;
+    --goty-edge: clamp(6px, 2.4cqi, 13px);
+    --goty-band: clamp(24px, 9.5cqi, 56px);
   }
 
-  .goty-frame,
-  .goty-bevel {
-    --goty-edge: clamp(4px, 1.5cqi, 9px);
+  .goty-sized.goty-slim {
+    --goty-edge: clamp(3px, 1cqi, 5px);
+    --goty-band: clamp(20px, 7cqi, 32px);
   }
 
-  .goty-slim .goty-frame,
-  .goty-slim .goty-bevel {
-    --goty-edge: clamp(3px, 0.9cqi, 4px);
-  }
-
-  .goty-frame {
+  .goty-face {
     position: absolute;
     inset: 0;
-    z-index: 13;
-    border: var(--goty-edge) solid transparent;
+    display: block;
     border-radius: inherit;
-    pointer-events: none;
-    background: linear-gradient(
-        135deg,
-        hsl(46 85% 82%) 0%,
-        hsl(43 70% 58%) 18%,
-        hsl(38 62% 42%) 38%,
-        hsl(46 80% 72%) 52%,
-        hsl(36 66% 38%) 70%,
-        hsl(42 68% 56%) 86%,
-        hsl(47 85% 80%) 100%
-      )
-      border-box;
-    mask:
-      linear-gradient(#000 0 0) padding-box exclude,
-      linear-gradient(#000 0 0) border-box;
-    transform: translateZ(1px);
-  }
-
-  .goty-bevel {
-    position: absolute;
-    inset: 0;
-    z-index: 14;
-    border: var(--goty-edge) solid;
-    border-color: hsl(0 0% 100% / 0.4) hsl(0 0% 0% / 0.22) hsl(0 0% 0% / 0.4) hsl(0 0% 100% / 0.24);
-    border-radius: inherit;
-    box-shadow: inset 0 0 0 1px hsl(30 40% 8% / 0.75);
-    pointer-events: none;
-    transform: translateZ(1px);
-  }
-
-  .goty-plaque {
-    position: absolute;
-    bottom: 0;
-    left: 50%;
-    z-index: 15;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    height: clamp(24px, 8cqi, 46px);
-    padding: 0 clamp(12px, 5cqi, 30px);
-    border-radius: clamp(5px, 1.6cqi, 9px) clamp(5px, 1.6cqi, 9px) 0 0;
-    /* Lighter than the frame, top to bottom, so the dark lettering keeps its
-       contrast across the whole plate. The first pass ran down to a mid-brown
-       behind the text and the owner could "barely see" it. */
     background: linear-gradient(
       180deg,
-      hsl(50 95% 90%) 0%,
-      hsl(46 85% 72%) 40%,
-      hsl(42 75% 60%) 100%
+      hsl(47 70% 76%) 0%,
+      hsl(44 62% 63%) 38%,
+      hsl(41 56% 53%) 100%
     );
     box-shadow:
-      inset 0 1px 0 hsl(0 0% 100% / 0.7),
-      inset 1px 0 0 hsl(0 0% 100% / 0.3),
-      inset -1px 0 0 hsl(0 0% 0% / 0.2),
-      0 -1px 0 hsl(30 40% 8% / 0.55),
-      0 -4px 12px hsl(0 0% 0% / 0.4);
-    color: hsl(30 80% 9%);
+      inset 0 1px 0 hsl(50 90% 92% / 0.75),
+      inset 0 0 0 1px hsl(36 45% 28% / 0.55);
+  }
+
+  .goty-window {
+    position: absolute;
+    top: var(--goty-edge);
+    right: var(--goty-edge);
+    bottom: var(--goty-band);
+    left: var(--goty-edge);
+    display: block;
+    overflow: hidden;
+    border-radius: clamp(3px, 1.2cqi, 7px);
+    box-shadow:
+      0 0 0 1px hsl(35 45% 20% / 0.85),
+      0 1px 0 1px hsl(50 90% 88% / 0.45);
+  }
+
+  .goty-band {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    height: var(--goty-band);
+    align-items: center;
+    justify-content: center;
+    color: hsl(33 62% 17%);
     font-family: var(--font-display);
-    font-size: clamp(10px, 3.4cqi, 19px);
+    font-size: clamp(10px, 3.6cqi, 21px);
     font-weight: 700;
     line-height: 1;
-    letter-spacing: 0.16em;
+    letter-spacing: 0.22em;
     text-transform: uppercase;
     white-space: nowrap;
-    /* Engraved: a light edge under each stroke, as if cut into the metal. */
-    text-shadow: 0 1px 0 hsl(50 100% 92% / 0.8);
+    /* Engraved: a light lip under each stroke, as if cut into the metal. */
+    text-shadow: 0 1px 0 hsl(50 90% 86% / 0.65);
     pointer-events: none;
-    transform: translateX(-50%) translateZ(1px);
+  }
+
+  .goty-face--slim .goty-band {
+    font-size: clamp(9px, 2.8cqi, 13px);
+    letter-spacing: 0.18em;
   }
 
   /* Letter-spacing adds its gap AFTER the last letter too, which pushed the
-     text visibly off-centre on the plate, so it is cancelled on the text. */
-  .goty-plaque > span {
-    margin-right: -0.16em;
+     text visibly off-centre, so it is cancelled on the text itself. */
+  .goty-band > span {
+    margin-right: -0.22em;
   }
 
-  /* The empty year's plaque: the same plate, unpolished — muted and outlined,
-     because nothing has been awarded yet. Themed, since it sits on the page
-     rather than on a card. */
-  .goty-plaque--empty {
-    /* Over the slot's 2px dashed border, not inside it. */
-    bottom: -2px;
-    background: var(--color-background);
-    box-shadow: inset 0 0 0 1px var(--color-border);
+  .goty-face--slim .goty-band > span {
+    margin-right: -0.18em;
+  }
+
+  /* The empty year: the dashed slot keeps the band's place and the year's
+     wording, unengraved — nothing has been awarded yet. */
+  .goty-band--empty {
     color: var(--color-muted-foreground);
     text-shadow: none;
   }
