@@ -30,9 +30,11 @@ export function TopGames({
   readonly entries: readonly LeaderboardEntry[];
 }): React.ReactElement {
   return (
-    <div className="bg-card rounded-md p-6">
-      <div className="mb-3">
-        <h3 className="text-sm font-medium">{title}</h3>
+    // `p-8` and the display face for the title — the same padding and heading
+    // as `Section` beside it, so the leaderboards read as the same kind of box.
+    <div className="bg-card rounded-md p-8">
+      <div className="mb-4">
+        <h3 className="font-display text-base font-medium">{title}</h3>
         <p className="text-muted-foreground text-xs">{hint}</p>
       </div>
 

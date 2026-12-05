@@ -1,7 +1,6 @@
 import { Section } from '@/components/ui/section';
 import { StatCard } from '@/components/ui/stat-card';
 import { StatCardGrid } from '@/components/ui/stat-card-grid';
-import { countableGames } from '@/server/games/collections';
 import { formatHours, hours } from '@/server/games/hours';
 import { formatPriceCents } from '@/server/games/money';
 import type { GameDlcRow } from '@/server/games/dlc';
@@ -9,9 +8,8 @@ import type { PlayYearRow } from '@/server/games/play-years';
 import {
   type GameStatRow,
   type YearFigures,
-  buildDistribution,
+  buildBreakdowns,
   buildFinancialSummary,
-  buildGenreDistribution,
   buildLeaderboard,
   buildLibrarySummary,
   buildTrophyTotals,
@@ -19,12 +17,8 @@ import {
   buildYearlyBreakdown,
   findCallouts,
 } from '@/server/games/stats';
-import { type GamePlatform, PLATFORM_LABELS } from '@/server/games/taxonomy';
-import { DistributionChart } from './charts/distribution-chart';
-import { GamesPerYearChart } from './charts/games-per-year-chart';
-import { HoursPerYearChart } from './charts/hours-per-year-chart';
-import { RatingDistributionChart } from './charts/rating-distribution-chart';
-import { TrophiesPerYearChart } from './charts/trophies-per-year-chart';
+import { BreakdownSection, ChartBlock } from './breakdown-section';
+import { PerYearChart } from './charts/per-year-chart';
 import { TopGames } from './top-games';
 import { YearlyBreakdownTable } from './yearly-breakdown-table';
 
@@ -41,26 +35,23 @@ import { YearlyBreakdownTable } from './yearly-breakdown-table';
 const SECTION_STACK = 'space-y-5';
 
 /**
- * Regrouped from an earlier 14-card, 7-chart, one-column layout that read as
- * an unsegmented wall of numbers. Every card carries a headline number a
- * reader can name at a glance; a number that only qualifies another (average
- * rating, average Metacritic, average playtime, average price, backlog
- * value) rides in that card's `hint` instead of standing alone as a card of
- * its own. Nothing here is deleted: every figure the old layout showed is
- * still present, either as a card or as a hint.
+ * The Stats page, top to bottom (owner, 2026-12-04):
  *
- * Every group of small, individually-bordered cards is deliberately BARE —
- * no `Section`, no heading: the top stat-card row
- * (games/hours/platinums/backlog/spend/cost-per-hour), Top 3 (four
- * `TopGames` cards), and Highlights (two `StatCard`s). Wrapping any of
- * these in an outer `Section` box double-boxes the same information, since
- * each card is already its own bordered box — matching Finance's own
- * convention exactly (`finance-dashboard.tsx`'s Income/Expenses/... row and
- * its `InsightsSection` mini-cards are both bare too). Year by year, Trends,
- * and Breakdown keep their `Section` wrapper: a table and `ChartBlock`-
- * labelled charts have no bordering of their own, so one outer box is the
- * right amount, not a double one — again mirroring Finance, where charts get
- * boxed and only stat-card rows don't.
+ *   1. ALL TIME — four lifetime cards, no arrows. Platinums, completion, cost
+ *      per hour and the averages ride in their hints.
+ *   2. THIS YEAR — the year table's own row as four cards (Started, Played,
+ *      Hours, Trophies), each against ALL of last year. The old single row
+ *      put "168 games ↑4 vs 2025" on one card: a lifetime figure beside an
+ *      arrow about this year's starts. Splitting the rows makes every arrow
+ *      compare like with like.
+ *   3. Trends — three per-year bar charts.
+ *   4. Year by year — every number opens the games behind it.
+ *   5. Breakdown — platforms, ownership, genres, ratings; games or hours.
+ *   6. The four leaderboards and the four fact tiles.
+ *
+ * Card rows are bare — no `Section` box — because each `StatCard` is its own
+ * surface; a box around them double-boxes the same information. Tables and
+ * charts get one `Section` each, since they have no surface of their own.
  */
 export function GamesDashboard({
   rows,
@@ -79,12 +70,13 @@ export function GamesDashboard({
   const financial = buildFinancialSummary(rows, dlc);
   const yearly = buildYearlyBreakdown(rows, playYears, dlc);
   const callouts = findCallouts(rows, dlc, yearly.rows);
-  const thisYear = yearly.rows.find((row) => row.year === currentYear);
-  // The arrows under the headline cards: this year against last year on
-  // every one of them, the way Finance compares a month with the one before
-  // (owner, 2026-10-19: "this should be comparing from the previous year").
-  // With no row for last year there is nothing honest to compare against, so
-  // every card simply has no arrow — `vs()` returns no prop at all.
+  const breakdowns = buildBreakdowns(rows, dlc);
+
+  // This year against last year. Games record a YEAR, never a date, so there
+  // is no "2025 at the same point" to compare with — the arrow says "vs all
+  // of 2025" instead, and the owner reads it knowing the year isn't done.
+  // With no row for last year there is nothing honest to compare against, and
+  // every card simply has no arrow.
   const years = buildYearComparison(rows, dlc, yearly.rows, currentYear);
   const vs = (
     pick: (figures: YearFiguresLike) => number,
@@ -103,32 +95,6 @@ export function GamesDashboard({
           ),
         };
 
-  // Platform and genre count GAMES, so they exclude collection wrappers —
-  // otherwise "The Nathan Drake Collection" contributes a fourth PS4 entry
-  // beside its own three titles, and its genre is counted twice. See
-  // `countableGames`.
-  const games = countableGames(rows);
-  const platforms = buildDistribution(
-    games,
-    (row) => row.platform,
-    (key) => PLATFORM_LABELS[key as GamePlatform],
-  );
-  const genres = buildGenreDistribution(games);
-
-  // OWNERSHIP is the exception, and follows the money rather than the count:
-  // physical-vs-digital is a fact about a PURCHASE, and you own one disc
-  // containing three games. The titles inside a collection carry no
-  // ownership at all (it lives on the collection, like `priceCents`), so
-  // passing the full set is both correct and self-limiting — a child
-  // contributes nothing because `buildDistribution` skips null keys.
-  const ownership = buildDistribution(
-    rows,
-    (row) => row.ownership,
-    (key) => (key === 'physical' ? 'Physical' : 'Digital'),
-  );
-
-  // Quality (rating, Metacritic) qualifies the library as a whole, so both
-  // ride on the "Games" card rather than each standing alone.
   const qualityHintParts: string[] = [];
   if (summary.averageRating !== null)
     qualityHintParts.push(`${summary.averageRating.toFixed(1)}★ avg rating`);
@@ -136,166 +102,108 @@ export function GamesDashboard({
     qualityHintParts.push(`${summary.averageMetacritic.toFixed(0)} avg Metacritic`);
   const qualityHint = qualityHintParts.length === 0 ? undefined : qualityHintParts.join(' · ');
 
-  // Average playtime qualifies total hours played, so it rides on that card.
   const avgPlaytimeHint =
     summary.averageHoursTenthsPerGame === null
       ? undefined
       : `${formatHours(hours(Math.round(summary.averageHoursTenthsPerGame)))} avg per game`;
 
-  const avgPriceHint =
-    financial.averagePriceCents === null
-      ? undefined
-      : `${formatPriceCents(financial.averagePriceCents)} avg per game`;
+  const spendHintParts: string[] = [];
+  if (financial.costPerHourCents !== null)
+    spendHintParts.push(`${formatPriceCents(financial.costPerHourCents)}/hr`);
+  if (financial.averagePriceCents !== null)
+    spendHintParts.push(`${formatPriceCents(financial.averagePriceCents)} avg per game`);
+  const spendHint = spendHintParts.length === 0 ? undefined : spendHintParts.join(' · ');
+
+  const formatTenths = (tenths: number): string => formatHours(hours(tenths));
+  const formatCount = (count: number): string => count.toLocaleString('en-US');
 
   return (
     <div className={SECTION_STACK}>
-      {/* Bare stat-card row, no Section/heading wrapper — matches Finance's
-          own top-row convention exactly (`finance-dashboard.tsx`'s 6-card
-          Income/Expenses/Net/... row has no enclosing box or heading
-          either, and Finance's `InsightsSection` mini-cards are the same:
-          bare `StatCard`s ARE the section, wrapping them in a second bordered
-          box under a heading just double-boxes the same information). Library
-          and Money used to be two separate boxed/headed groups; merged into
-          one 6-card row for the same reason Finance's row is one row, not
-          two. */}
-      {/* Seven cards across TWO rows (4 + 3), never one.
-          At six the seventh wrapped onto a line alone, which reads as a
-          mistake. But seven in one row does not fit either: at a typical
-          1500px window that leaves ~116px of content per card, and
-          "$2,460.67" at the stat type size clipped to "$2460…". `StatCard`
-          truncates by design (long values must not widen the grid), so the
-          failure was silent — a headline number quietly becoming unreadable.
-          Two rows of four give every card room for its value. */}
-      <StatCardGrid>
-        <StatCard
-          label="Games"
-          value={String(summary.totalGames)}
-          {...vs((y) => y.started, String)}
-          {...(qualityHint === undefined ? {} : { hint: qualityHint })}
-        />
-        <StatCard
-          label="Hours played"
-          value={formatHours(hours(summary.totalHoursTenths))}
-          {...vs(
-            (y) => y.hoursTenths,
-            (tenths) => formatHours(hours(tenths)),
-          )}
-          {...(avgPlaytimeHint === undefined ? {} : { hint: avgPlaytimeHint })}
-        />
-        <StatCard
-          label="Platinums"
-          value={String(summary.platinumCount)}
-          {...vs((y) => y.platinums, String)}
-          hint={`of ${summary.totalGames} games`}
-        />
-        {/* From the hand-entered earned/total counts on each game — the same
-            numbers the trophies-per-year chart and "Most trophies" read. A
-            game with no counts recorded contributes nothing, not zero. */}
-        <StatCard
-          label="Trophies earned"
-          value={trophies.earned.toLocaleString('en-US')}
-          {...vs(
-            (y) => y.trophies,
-            (count) => count.toLocaleString('en-US'),
-          )}
-          hint={trophyHint(trophies)}
-        />
-        <StatCard
-          label="Total spend"
-          value={formatPriceCents(financial.totalSpendCents)}
-          {...vs((y) => y.spendCents, formatPriceCents)}
-          {...(avgPriceHint === undefined ? {} : { hint: avgPriceHint })}
-        />
-        <StatCard
-          label="Cost per hour"
-          value={
-            financial.costPerHourCents === null
-              ? '—'
-              : `${formatPriceCents(financial.costPerHourCents)}/hr`
-          }
-        />
-        {/* Two more so the four-wide grid fills both rows (owner, 2026-10-19:
-            "I don't like random white spaces"). Both read figures the page
-            already computes — the year table and the trophy totals. */}
-        <StatCard
-          label="This year"
-          value={thisYear === undefined ? '—' : formatHours(hours(thisYear.hoursTenths))}
-          {...vs(
-            (y) => y.hoursTenths,
-            (tenths) => formatHours(hours(tenths)),
-          )}
-          hint={
-            thisYear === undefined
-              ? `Nothing played in ${currentYear} yet`
-              : `${thisYear.startedCount} started · ${thisYear.achievements.toLocaleString('en-US')} trophies`
-          }
-        />
-        <StatCard
-          label="Completion"
-          value={
-            trophies.total === null || trophies.total === 0
-              ? '—'
-              : `${((trophies.earned / trophies.total) * 100).toFixed(1)}%`
-          }
-          hint={
-            trophies.total === null || trophies.total === 0
-              ? 'No trophy totals recorded'
-              : `of every trophy on the ${trophies.gamesWithTrophies} games that track one`
-          }
-        />
-      </StatCardGrid>
+      <CardGroup title="All time">
+        <StatCardGrid>
+          <StatCard
+            label="Games"
+            value={formatCount(summary.totalGames)}
+            {...(qualityHint === undefined ? {} : { hint: qualityHint })}
+          />
+          <StatCard
+            label="Hours played"
+            value={formatTenths(summary.totalHoursTenths)}
+            {...(avgPlaytimeHint === undefined ? {} : { hint: avgPlaytimeHint })}
+          />
+          {/* From the hand-entered earned/total counts on each game — the same
+              numbers the year table and "Most trophies" read. */}
+          <StatCard
+            label="Trophies earned"
+            value={formatCount(trophies.earned)}
+            hint={trophyHint(trophies, summary.platinumCount)}
+          />
+          <StatCard
+            label="Total spend"
+            value={formatPriceCents(financial.totalSpendCents)}
+            {...(spendHint === undefined ? {} : { hint: spendHint })}
+          />
+        </StatCardGrid>
+      </CardGroup>
+
+      <CardGroup title={String(currentYear)} note="in progress">
+        <StatCardGrid>
+          <StatCard
+            label="Started"
+            value={formatCount(years.current.started)}
+            {...vs((y) => y.started, formatCount)}
+            hint="first played this year"
+          />
+          <StatCard
+            label="Played"
+            value={formatCount(years.current.played)}
+            {...vs((y) => y.played, formatCount)}
+            hint="with hours this year, incl. older games"
+          />
+          <StatCard
+            label="Hours"
+            value={formatTenths(years.current.hoursTenths)}
+            {...vs((y) => y.hoursTenths, formatTenths)}
+          />
+          <StatCard
+            label="Trophies"
+            value={formatCount(years.current.trophies)}
+            {...vs((y) => y.trophies, formatCount)}
+          />
+        </StatCardGrid>
+      </CardGroup>
+
+      <Section title="Trends">
+        <div className="grid gap-x-10 gap-y-8 lg:grid-cols-3">
+          <ChartBlock label="Games started per year">
+            <PerYearChart rows={yearly.rows} metric="started" currentYear={currentYear} />
+          </ChartBlock>
+          <ChartBlock label="Hours per year">
+            <PerYearChart rows={yearly.rows} metric="hours" currentYear={currentYear} />
+          </ChartBlock>
+          <ChartBlock label="Trophies per year">
+            <PerYearChart rows={yearly.rows} metric="trophies" currentYear={currentYear} />
+          </ChartBlock>
+        </div>
+      </Section>
 
       <Section
         title="Year by year"
-        description="Every number here is computed from your library, not stored."
+        description="Click any number to see the games behind it. Computed from your library, never stored."
       >
         <YearlyBreakdownTable
           rows={yearly.rows}
           unattributedTenths={yearly.unattributedTenths}
           noYear={yearly.noYear}
           currentYear={currentYear}
+          games={rows}
+          playYears={playYears}
+          dlc={dlc}
         />
       </Section>
 
-      <Section title="Trends">
-        <div className="grid gap-5 lg:grid-cols-3">
-          <ChartBlock label="Games per year">
-            <GamesPerYearChart rows={yearly.rows} />
-          </ChartBlock>
-          <ChartBlock label="Hours per year">
-            <HoursPerYearChart rows={yearly.rows} />
-          </ChartBlock>
-          <ChartBlock label="Trophies per year">
-            <TrophiesPerYearChart rows={yearly.rows} />
-          </ChartBlock>
-        </div>
-      </Section>
+      <BreakdownSection breakdowns={breakdowns} />
 
-      <Section title="Breakdown">
-        <div className="grid gap-5 lg:grid-cols-2">
-          <ChartBlock label="Platforms">
-            <DistributionChart slices={platforms} emptyMessage="No platforms recorded yet." />
-          </ChartBlock>
-          <ChartBlock label="Physical vs digital">
-            <DistributionChart slices={ownership} emptyMessage="No ownership recorded yet." />
-          </ChartBlock>
-          <ChartBlock label="Genres">
-            <DistributionChart
-              slices={genres}
-              emptyMessage="No genres yet — add cover art to fill these in."
-            />
-          </ChartBlock>
-          <ChartBlock label="Ratings">
-            <RatingDistributionChart rows={rows} />
-          </ChartBlock>
-        </div>
-      </Section>
-
-      {/* Bare, no Section/heading — same reasoning as the top stat-card row
-          above. `TopGames` is itself a bordered card (`bg-card rounded-md
-          border p-4`), so wrapping four of them in a second outer Section
-          box was the same "double box" problem the top row already fixed,
-          just with a richer card instead of a plain StatCard. */}
       <div className="grid gap-5 lg:grid-cols-2">
         <TopGames
           title="Most played"
@@ -323,37 +231,37 @@ export function GamesDashboard({
         />
       </div>
 
-      {/* These two are `StatCard`s, so they go in the shared grid like every
-          other one. At `sm:grid-cols-2` they rendered 548px wide against every
-          other card's 266px — the same component at more than double the size,
-          on the same page. Two cards in a four-column grid leaves two cells
-          empty, which is the correct trade: a card's size should come from the
-          app's grid, not from how many happen to sit beside it. */}
+      {/* Names, not numbers, so a smaller value size: "FromSoftware, Inc." at
+          the headline size clipped on a normal window. */}
       <StatCardGrid>
         <StatCard
           label="Most-played developer"
           value={callouts.topDeveloper?.name ?? '—'}
+          valueClassName="text-2xl leading-tight"
           {...(callouts.topDeveloper === null
             ? {}
-            : { hint: formatHours(hours(callouts.topDeveloper.hoursTenths)) })}
+            : { hint: formatTenths(callouts.topDeveloper.hoursTenths) })}
         />
         <StatCard
           label="Best year"
           value={callouts.bestYear === null ? '—' : String(callouts.bestYear.year)}
+          valueClassName="text-2xl leading-tight"
           {...(callouts.bestYear === null
             ? {}
-            : { hint: formatHours(hours(callouts.bestYear.hoursTenths)) })}
+            : { hint: formatTenths(callouts.bestYear.hoursTenths) })}
         />
         <StatCard
           label="Most-played genre"
           value={callouts.topGenre?.name ?? '—'}
+          valueClassName="text-2xl leading-tight"
           {...(callouts.topGenre === null
             ? {}
-            : { hint: formatHours(hours(callouts.topGenre.hoursTenths)) })}
+            : { hint: formatTenths(callouts.topGenre.hoursTenths) })}
         />
         <StatCard
           label="Priciest game"
           value={callouts.priciestGame?.title ?? '—'}
+          valueClassName="text-2xl leading-tight"
           {...(callouts.priciestGame === null
             ? {}
             : { hint: formatPriceCents(callouts.priciestGame.priceCents) })}
@@ -363,20 +271,42 @@ export function GamesDashboard({
   );
 }
 
-/** The five figures `vs()` can pick from — `YearFigures` minus its year. */
+/** A labelled row of cards — the label is the only thing separating "All time" from "2026". */
+function CardGroup({
+  title,
+  note,
+  children,
+}: {
+  readonly title: string;
+  readonly note?: string;
+  readonly children: React.ReactNode;
+}): React.ReactElement {
+  return (
+    <section>
+      <h2 className="font-display mb-3 text-base font-medium">
+        {title}
+        {note === undefined ? null : (
+          <span className="text-muted-foreground ml-2 font-sans text-xs font-normal">{note}</span>
+        )}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+/** The figures `vs()` can pick from — `YearFigures` minus its year. */
 type YearFiguresLike = Omit<YearFigures, 'year'>;
 
 /**
- * The arrow line under a Games stat card — "↓ 219.3h (41%) vs 2025": the
- * change from last year to this one, as Finance's `ComparisonIndicator`
- * prints a month against the one before, with the hobby's own colour rule
- * (owner, 2026-10-19): more is green, less is red, no change is grey.
- * Finance has "favorable"/"unfavorable" because more spending is bad; here
- * more of anything — hours, trophies, even money spent — is the hobby being
- * enjoyed.
+ * The arrow line under a this-year card — "↓ 147.3h (28%) vs all of 2025":
+ * the change from last year to this one, with the hobby's own colour rule
+ * (owner, 2026-10-19): more is green, less is red, no change is grey. More of
+ * anything — hours, trophies — is the hobby being enjoyed.
  *
- * The percentage is of LAST year's figure and is left out when that was
- * zero — "↑ 2 vs 2025" rather than a division by nothing.
+ * "all of" because the year on the card is always the CURRENT one, still in
+ * progress, while last year is complete. The percentage is of last year's
+ * figure and is left out when that was zero — "↑ 2" rather than a division
+ * by nothing.
  */
 function VsLastYear({
   now,
@@ -405,36 +335,17 @@ function VsLastYear({
         {format(Math.abs(delta))}
         {percent === null ? '' : ` (${percent}%)`}
       </span>
-      <span className="text-muted-foreground font-normal">vs {year}</span>
+      <span className="text-muted-foreground font-normal">vs all of {year}</span>
     </span>
   );
 }
 
-function trophyHint(trophies: ReturnType<typeof buildTrophyTotals>): string {
-  const games = `${trophies.gamesWithTrophies} game${trophies.gamesWithTrophies === 1 ? '' : 's'}`;
-  return trophies.total === null
-    ? `across ${games}`
-    : `of ${trophies.total.toLocaleString('en-US')} · ${games}`;
-}
-
-/**
- * A small, unbordered label over one chart inside a `Section` that groups
- * several of them (Trends, Breakdown). Deliberately not another nested
- * `Section` — a bordered box inside a bordered box, four times over inside
- * "Breakdown" alone, is the "too many boxes" complaint this redesign exists
- * to fix. One outer `Section` per group, plain labels for what's inside it.
- */
-function ChartBlock({
-  label,
-  children,
-}: {
-  readonly label: string;
-  readonly children: React.ReactNode;
-}): React.ReactElement {
-  return (
-    <div>
-      <h3 className="text-muted-foreground mb-2 text-xs font-medium">{label}</h3>
-      {children}
-    </div>
-  );
+function trophyHint(trophies: ReturnType<typeof buildTrophyTotals>, platinums: number): string {
+  const parts: string[] = [];
+  if (trophies.total !== null && trophies.total > 0) {
+    const completion = ((trophies.earned / trophies.total) * 100).toFixed(1);
+    parts.push(`${completion}% of ${trophies.total.toLocaleString('en-US')}`);
+  }
+  parts.push(`${platinums} platinum${platinums === 1 ? '' : 's'}`);
+  return parts.join(' · ');
 }

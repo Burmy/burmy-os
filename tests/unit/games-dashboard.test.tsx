@@ -90,28 +90,29 @@ describe('GamesDashboard', () => {
     }
   });
 
-  it('shows two full rows of stat cards: Games, Hours played, Platinums, Trophies earned, Total spend, Cost per hour, This year, Completion', () => {
+  it('shows an All time row and a this-year row of four cards each', () => {
     render(<GamesDashboard rows={rows} playYears={[]} dlc={[]} currentYear={2026} />);
-    for (const label of [
-      'Games',
-      'Hours played',
-      'Platinums',
-      'Trophies earned',
-      'Total spend',
-      'Cost per hour',
-      'This year',
-      'Completion',
-    ]) {
-      expect(screen.getByText(label)).toBeInTheDocument();
+    const allTime = screen.getByRole('heading', { name: 'All time' }).closest('section') as HTMLElement;
+    for (const label of ['Games', 'Hours played', 'Trophies earned', 'Total spend']) {
+      expect(within(allTime).getByText(label)).toBeInTheDocument();
     }
-    // No longer their own standalone cards — folded into hints instead.
-    expect(screen.queryByText('Average rating')).not.toBeInTheDocument();
-    expect(screen.queryByText('Average Metacritic')).not.toBeInTheDocument();
-    expect(screen.queryByText('Average playtime')).not.toBeInTheDocument();
-    expect(screen.queryByText('Average price')).not.toBeInTheDocument();
-    expect(screen.queryByText('Backlog value')).not.toBeInTheDocument();
-    // There is no backlog status any more — no card, no count, no hint.
-    expect(screen.queryByText('Backlog')).not.toBeInTheDocument();
+    const thisYear = screen.getByRole('heading', { name: /^2026/ }).closest('section') as HTMLElement;
+    expect(within(thisYear).getByText('in progress')).toBeInTheDocument();
+    for (const label of ['Started', 'Played', 'Hours', 'Trophies']) {
+      expect(within(thisYear).getByText(label)).toBeInTheDocument();
+    }
+    // Folded into hints, never standalone cards.
+    for (const gone of ['Platinums', 'Cost per hour', 'Completion', 'This year', 'Average rating', 'Backlog']) {
+      expect(screen.queryByText(gone)).not.toBeInTheDocument();
+    }
+  });
+
+  it('carries cost per hour, platinums and completion in the All time hints', () => {
+    render(<GamesDashboard rows={rows} playYears={[]} dlc={[]} currentYear={2026} />);
+    // Spend 59.99 + 24.99 + 19.99 = 104.97 over 156h → $0.67/hr.
+    expect(screen.getByText(/\$0\.67\/hr/)).toBeInTheDocument();
+    // Earned 42 + 42 of 42 * 3 recorded totals → 66.7%; two platinum flags.
+    expect(screen.getByText('66.7% of 126 · 2 platinums')).toBeInTheDocument();
   });
 
   it('folds average rating and average Metacritic into the Games card hint', () => {
@@ -133,56 +134,42 @@ describe('GamesDashboard', () => {
   });
 
   /**
-   * The arrow lines (2026-10-19): every card but Cost per hour and Completion
-   * compares this year with LAST year — more = green, less = red, no change
-   * = grey — and the percentage is of last year's figure, left out when that
-   * was zero.
+   * The arrow lines: only the this-year cards carry one, each against ALL of
+   * last year (2026-12-04) — more = green, less = red, no change = grey, and
+   * the percentage is of last year's figure.
    */
-  it('compares this year with last year under Games, Hours, Platinums, Trophies, Total spend and This year', () => {
+  it('compares each this-year card with all of last year, and no All time card', () => {
     const twoYears = [
-      game({
-        id: 'n',
-        title: 'New',
-        firstPlayedYear: 2026,
-        hoursTenths: 55,
-        priceCents: 1000,
-        platinum: true,
-        achievementsUnlocked: 7,
-      }),
-      // 2025: 1 started, 100h, 42 trophies (the fixture default), $59.99, no platinum.
-      game({ id: 'p', title: 'Prior', firstPlayedYear: 2025, hoursTenths: 1000, platinum: false }),
+      game({ id: 'n', title: 'New', firstPlayedYear: 2026, hoursTenths: 55, achievementsUnlocked: 7 }),
+      // 2025: 1 started, 1 played, 100h, 42 trophies (the fixture default).
+      game({ id: 'p', title: 'Prior', firstPlayedYear: 2025, hoursTenths: 1000 }),
     ];
     render(
       <GamesDashboard rows={[...rows, ...twoYears]} playYears={[]} dlc={[]} currentYear={2026} />,
     );
-    expect(screen.getAllByText('vs 2025')).toHaveLength(6);
-    expect(screen.queryByText('this year')).not.toBeInTheDocument();
+    expect(screen.getAllByText('vs all of 2025')).toHaveLength(4);
+    const allTime = screen.getByRole('heading', { name: 'All time' }).closest('section') as HTMLElement;
+    expect(within(allTime).queryByText(/vs all of/)).not.toBeInTheDocument();
 
-    const line = (magnitude: string): HTMLElement => {
-      const el = screen
+    const lines = (magnitude: string): HTMLElement[] =>
+      screen
         .getAllByText(magnitude)
-        .find((candidate) => candidate.parentElement?.textContent?.endsWith('vs 2025'));
-      expect(el, magnitude).toBeDefined();
-      return el!.parentElement!;
-    };
-    // Games: 1 started both years → flat, grey, "0 (0%)".
-    expect(line('0 (0%)').className).toContain('text-muted-foreground');
-    expect(line('0 (0%)').textContent).toContain('→');
-    // Hours (twice: Hours played and This year): 5.5h vs 100h → down 94.5h (95%), red.
-    expect(screen.getAllByText('94.5h (95%)')).toHaveLength(2);
-    expect(line('94.5h (95%)').className).toContain('text-destructive');
-    // Platinums: 1 vs 0 → up, green, no percentage of zero.
-    expect(line('1').className).toContain('text-[var(--chart-income)]');
-    expect(line('1').textContent).toContain('↑');
-    // Trophies: 7 vs 42 → down 35 (83%). Spend: $10.00 vs $59.99 → down $49.99 (83%).
-    expect(line('35 (83%)').className).toContain('text-destructive');
-    expect(line('$49.99 (83%)').className).toContain('text-destructive');
+        .filter((candidate) => candidate.parentElement?.textContent?.endsWith('vs all of 2025'))
+        .map((el) => el.parentElement!);
+    // Started and Played: 1 both years → flat, grey.
+    expect(lines('0 (0%)')).toHaveLength(2);
+    for (const line of lines('0 (0%)')) {
+      expect(line.className).toContain('text-muted-foreground');
+      expect(line.textContent).toContain('→');
+    }
+    // Hours: 5.5h vs 100h → down 94.5h (95%), red. Trophies: 7 vs 42 → down 35 (83%).
+    expect(lines('94.5h (95%)')[0]!.className).toContain('text-destructive');
+    expect(lines('35 (83%)')[0]!.className).toContain('text-destructive');
   });
 
   it('shows no arrow on any card when the year table has no row for last year', () => {
     render(<GamesDashboard rows={rows} playYears={[]} dlc={[]} currentYear={2026} />);
-    expect(screen.queryByText(/^vs \d{4}$/)).not.toBeInTheDocument();
-    expect(screen.queryByText('this year')).not.toBeInTheDocument();
+    expect(screen.queryByText(/vs all of/)).not.toBeInTheDocument();
   });
 
   it('does not render a "vs. prev" column in the Year by year table', () => {
@@ -200,7 +187,7 @@ describe('GamesDashboard', () => {
     const trends = screen
       .getByRole('heading', { name: 'Trends' })
       .closest('section') as HTMLElement;
-    for (const label of ['Games per year', 'Hours per year', 'Trophies per year']) {
+    for (const label of ['Games started per year', 'Hours per year', 'Trophies per year']) {
       expect(within(trends).getByText(label)).toBeInTheDocument();
     }
     // Chart labels are plain text, not a nested Section heading — the only

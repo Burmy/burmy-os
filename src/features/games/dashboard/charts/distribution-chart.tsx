@@ -1,9 +1,10 @@
 'use client';
 
-import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
-import { TOOLTIP_STYLES, categoryColor } from '@/components/ui/chart-utils';
+import { TOOLTIP_STYLES } from '@/components/ui/chart-utils';
 import { type DistributionSlice, capDistributionSlices } from '@/server/games/stats';
+import { formatAxisHours } from '../chart-utils';
 
 /** Matches `GENRE_CHART_LIMIT` in `stats.ts` — kept as its own constant so this cap holds for EVERY caller (platform, ownership, any future distribution), not only genre. */
 const MAX_CHART_SLICES = 8;
@@ -18,9 +19,22 @@ function truncateLabel(label: string): string {
   return label.length > MAX_LABEL_CHARS ? `${label.slice(0, MAX_LABEL_CHARS - 1)}…` : label;
 }
 
+/** What a slice's `count` measures — a number of games, or tenths of an hour. */
+export type DistributionUnit = 'games' | 'hours';
+
+export function formatDistributionValue(unit: DistributionUnit, value: number): string {
+  return unit === 'hours' ? formatAxisHours(value) : String(value);
+}
+
 /**
  * Horizontal bars, not a donut — a donut degrades badly past ~6 slices, and
  * genre counts routinely exceed that.
+ *
+ * ONE colour per chart (2026-12-04). The bars used to take a palette colour by
+ * RANK, so with the Games · Hours switch "PS5" would have changed colour the
+ * moment it changed place. These are one measure across categories — the
+ * label names each bar, the length is the data — so a single hue is the
+ * honest encoding, and each bar carries its value at its end.
  *
  * Caps at `MAX_CHART_SLICES` regardless of what the caller passes in. Genre
  * is capped a second time already, at the source in `buildGenreDistribution`
@@ -32,9 +46,13 @@ function truncateLabel(label: string): string {
 export function DistributionChart({
   slices,
   emptyMessage,
+  unit = 'games',
+  color = 'var(--color-chart-cat-1)',
 }: {
   readonly slices: readonly DistributionSlice[];
   readonly emptyMessage: string;
+  readonly unit?: DistributionUnit;
+  readonly color?: string;
 }): React.ReactElement {
   if (slices.length === 0) {
     return <p className="text-muted-foreground py-12 text-center text-sm">{emptyMessage}</p>;
@@ -45,7 +63,7 @@ export function DistributionChart({
 
   return (
     <ResponsiveContainer width="100%" height={height}>
-      <BarChart data={[...capped]} layout="vertical" margin={{ top: 4, right: 40, left: 8, bottom: 4 }} barCategoryGap={8}>
+      <BarChart data={[...capped]} layout="vertical" margin={{ top: 4, right: 56, left: 8, bottom: 4 }} barCategoryGap={8}>
         <XAxis type="number" hide />
         <YAxis
           type="category"
@@ -59,14 +77,21 @@ export function DistributionChart({
         <Tooltip
           formatter={(value, _name, item) => {
             const percent = (item?.payload as DistributionSlice | undefined)?.percent ?? 0;
-            return [`${value} (${percent.toFixed(0)}%)`, 'Games'];
+            return [
+              `${formatDistributionValue(unit, Number(value))} (${percent.toFixed(0)}%)`,
+              unit === 'hours' ? 'Hours' : 'Games',
+            ];
           }}
           {...TOOLTIP_STYLES}
         />
-        <Bar dataKey="count" radius={[0, 3, 3, 0]} maxBarSize={22}>
-          {capped.map((slice, index) => (
-            <Cell key={slice.key} fill={categoryColor(index)} />
-          ))}
+        <Bar dataKey="count" fill={color} radius={[0, 4, 4, 0]} maxBarSize={22}>
+          <LabelList
+            dataKey="count"
+            position="right"
+            offset={8}
+            formatter={(value: unknown) => formatDistributionValue(unit, Number(value))}
+            style={{ fontSize: 12, fill: 'var(--color-muted-foreground)' }}
+          />
         </Bar>
       </BarChart>
     </ResponsiveContainer>

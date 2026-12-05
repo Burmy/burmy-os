@@ -587,34 +587,51 @@ from Finance (Games never imports Finance code, full stop); it exists because `p
 same signed-cents convention independently, as already documented under "Price is independent of
 Finance" above.
 
-The dashboard (`GamesDashboard`, `/games/stats`) opens with two full rows of stat cards — Games,
-Hours played, Platinums, Trophies earned, Total spend, Cost per hour, This year (hours, started and
-trophies in the current year, from the year table) and Completion (trophies earned as a share of
-every recorded total); the last two were added 2026-10-19 so the four-wide grid never ends on a
-half-empty row. Six of the eight carry an arrow line (`VsLastYear` in the dashboard,
-`buildYearComparison` in `stats.ts`) comparing THIS year with LAST year, the way Finance compares a
-month with the one before: Games (started), Hours played, Platinums, Trophies earned, Total spend and
-This year (hours) each read "↓ 219.3h (41%) vs 2025" — the change, the percentage of last year's
-figure (omitted when that was zero), the year. The owner first had the five headline cards say what
-the year had added ("↑ 207.7h this year") and changed it the same day: "this should be comparing from
-the previous year". "Last year" is the previous CALENDAR year, never the nearest earlier year with
-data; with no row for it, no card shows an arrow. The colour rule is the hobby's, not Finance's: more
-is green, less is red, no change is grey — more money spent on games is the hobby being enjoyed, so it
-is never "unfavorable". Started, hours and trophies come straight from the year table so the arrows
-and the table can never disagree; spend and platinums are counted on games whose first-played year is
-the one in question (plus DLC played that year), an approximation the owner accepted because neither
-a purchase date nor a platinum date is recorded. Hours played and This year therefore carry the same
-line — both are "this year's hours against last year's" — which is accepted rather than inventing a
-second comparison for one of them — followed by **Year by year** (the Yearly Breakdown table), a **Trends** section of three line
-charts (games / hours / trophies per year — a continuous year axis reads as a trend on a line the way
-disconnected bars don't; matches the owner's original spreadsheet, which kept exactly these three as
-line charts), a **Breakdown** section of four charts (platform / ownership / genre distribution, rating
-distribution), a **Top 3** section of four leaderboard cards (most played, highest rated, most
-trophies, best value), and a two-card **Highlights** section (most-played developer, best year). There
-is no separate "Ratings & achievements" row: average rating and average Metacritic ride as a hint on
-the Games card, and average hours per game as a hint on Hours played — a number that only qualifies
-another lives in that card's `hint`, never as a card of its own — and there is no completion rate card
-at all, for the reason given just above. Nothing on that page reads a stored total anywhere.
+The dashboard (`GamesDashboard`, `/games/stats`) was reorganised on 2026-12-04, at the owner's
+request. Top to bottom:
+
+- **All time**: four cards with no arrows. They are Games, Hours played, Trophies earned and Total spend.
+  - Games carries average rating and average Metacritic in its hint.
+  - Hours played carries average hours per game.
+  - Trophies carries completion % and the platinum count.
+  - Total spend carries cost per hour and average price.
+  - A number that only qualifies another lives in a hint, never on a card of its own.
+- **This year** (the current year, labelled "in progress"): the year table's own row as four cards.
+  They are Started, Played, Hours and Trophies, each with an arrow against **all of** last year
+  ("↓ 147.3h (28%) vs all of 2025").
+  - The old single row put a lifetime figure beside an arrow about this year ("168 games ↑4 vs 2025").
+    Splitting the rows makes every arrow compare like with like.
+  - "All of" is honest. Games record a year, never a date, so there is no "2025 at the same point".
+  - "Last year" is the previous CALENDAR year. With no row for it, no card shows an arrow.
+  - The colour rule is the hobby's: more is green, less is red, no change is grey.
+  - The figures come from `buildYearComparison`, which reads the year table, so the cards and the
+    table cannot disagree.
+- **Trends**: three bar charts, games started / hours / trophies per year.
+  - They were line charts until 2026-12-04. Each point is a year's TOTAL, and a line between two
+    totals draws a ramp through months nobody measured.
+  - The year in progress is drawn faded.
+  - The y-axis climbs in round steps (`niceAxis`).
+- **Year by year**: every number in it is a button (2026-12-04). It opens the games behind that cell,
+  each with what it added to the cell.
+  - A split game shows its share ("120.4h · of 260.1h total"), and DLC appears as its own line.
+  - Clicking a game closes the dialog and opens the game panel.
+  - The list comes from `buildYearCell` (`src/server/games/year-cells.ts`). It builds per-game
+    contributions from exactly the inputs the table sums. `tests/unit/games-year-cells.test.ts`
+    asserts that every cell's list adds up to the table's own figure, the Total row included.
+  - The Total row now INCLUDES the Unattributed line, so the column adds up and equals the Hours
+    played card even when a split falls short. Before, the Total left it out.
+- **Breakdown**: platforms, physical vs digital, genres and ratings, under one **Games · Hours** switch.
+  - Both sets come precomputed from `buildBreakdowns`.
+  - Games counts follow the counting rule. Ownership counts every row, because it is a fact about a
+    purchase.
+  - Hours are base + DLC over every row that carries hours. A title inside a set takes the set's
+    ownership.
+  - Each chart uses one colour and labels its bars. The palette-by-rank colouring would have repainted
+    a bar whenever the switch reordered it.
+- **The four leaderboards and four fact tiles**: most played, highest rated, most trophies, best
+  value; then most-played developer, best year, most-played genre and priciest game.
+
+Nothing on that page reads a stored total anywhere.
 
 ---
 

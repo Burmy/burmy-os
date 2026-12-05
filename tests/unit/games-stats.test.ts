@@ -1284,6 +1284,7 @@ describe('buildYearComparison (2026-10-19)', () => {
       current: {
         year: 2026,
         started: 2,
+        played: 3,
         hoursTenths: 170,
         trophies: 18,
         spendCents: 6500,
@@ -1292,6 +1293,7 @@ describe('buildYearComparison (2026-10-19)', () => {
       previous: {
         year: 2025,
         started: 1,
+        played: 1,
         hoursTenths: 900,
         trophies: 40,
         spendCents: 7000,
@@ -1303,7 +1305,7 @@ describe('buildYearComparison (2026-10-19)', () => {
   it('has no previous year when the year table has no row for year - 1, even if an earlier year exists', () => {
     const older = [game({ id: 'a', firstPlayedYear: 2020, hoursTenths: 10 })];
     expect(buildYearComparison(older, [], buildYearlyBreakdown(older, [], []).rows, 2026)).toEqual({
-      current: { year: 2026, started: 0, hoursTenths: 0, trophies: 0, spendCents: 0, platinums: 0 },
+      current: { year: 2026, started: 0, played: 0, hoursTenths: 0, trophies: 0, spendCents: 0, platinums: 0 },
       previous: null,
     });
   });

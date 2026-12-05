@@ -1508,6 +1508,22 @@ months moved to the year view, scoped to the year. Average transaction (with com
 Moved to savings on both views. The year view gained a money flow and a 12-month calendar. No
 migration.
 
+## Games Stats polish (2026-12-04)
+
+Every number in the Year by year table now opens the games behind it, each with its share of the cell.
+The drill-down is computed in the browser from data the page already holds.
+
+The page now reads in this order:
+- All time cards
+- This-year cards against all of last year
+- Trends, three taller bar charts
+- Year by year
+- Breakdown, with a Games · Hours switch
+- Leaderboards and fact tiles
+
+The table's Total now includes the Unattributed line. The app has a tab icon: `src/app/icon.svg`, plus
+`apple-icon.png` for iPhone. No migration. See `docs/GAMES.md`, "Computed aggregates".
+
 ## ▶ RESUME HERE
 
 **State as of 2026-10-18:** `feat/games-simplify` carries the Games simplification above, pushed and

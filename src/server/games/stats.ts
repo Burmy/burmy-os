@@ -19,7 +19,7 @@
 import { collectionIdsIn, countableGames } from './collections';
 import { type GameDlcRow, gameTotals, groupDlcByGame } from './dlc';
 import { type PlayYearRow, attributeHours } from './play-years';
-import type { GameOwnership, GamePlatform, GameStatus } from './taxonomy';
+import { type GameOwnership, type GamePlatform, type GameStatus, PLATFORM_LABELS } from './taxonomy';
 
 export type { GameOwnership, GamePlatform, GameStatus };
 
@@ -175,7 +175,7 @@ export interface Callouts {
  * so a collection's DLC trophies add on top of the member roll-up — by
  * owner decision, one rule throughout: DLC adds to whatever row it is on.
  */
-function withDlcTotals(rows: readonly GameStatRow[], dlc: readonly GameDlcRow[]): GameStatRow[] {
+export function withDlcTotals(rows: readonly GameStatRow[], dlc: readonly GameDlcRow[]): GameStatRow[] {
   if (dlc.length === 0) return [...rows];
   const byGame = groupDlcByGame(dlc);
   return rows.map((row) => {
@@ -400,17 +400,27 @@ export function buildFinancialSummary(
   };
 }
 
+/**
+ * `weightOf` turns a count into a sum (2026-12-04, the Breakdown's Games ·
+ * Hours switch): pass the row's hours and each slice's `count` is the hours
+ * played on that key instead of the number of games. A row weighing zero or
+ * less contributes nothing, so a key nobody played drops out of the hours
+ * view exactly as an unrecorded key drops out of the games view.
+ */
 export function buildDistribution(
   rows: readonly GameStatRow[],
   keyOf: (row: GameStatRow) => string | null,
   labelOf: (key: string) => string,
+  weightOf: (row: GameStatRow) => number = () => 1,
 ): DistributionSlice[] {
   const counts = new Map<string, number>();
 
   for (const row of rows) {
     const key = keyOf(row);
     if (key === null || key === '') continue;
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+    const weight = weightOf(row);
+    if (weight <= 0) continue;
+    counts.set(key, (counts.get(key) ?? 0) + weight);
   }
 
   const total = [...counts.values()].reduce((sum, count) => sum + count, 0);
@@ -455,12 +465,17 @@ export function splitGenres(genre: string | null): readonly string[] {
 /** How many individual genres `buildGenreDistribution` shows before folding the rest into "Other". */
 export const GENRE_CHART_LIMIT = 8;
 
-export function buildGenreDistribution(rows: readonly GameStatRow[]): DistributionSlice[] {
+export function buildGenreDistribution(
+  rows: readonly GameStatRow[],
+  weightOf: (row: GameStatRow) => number = () => 1,
+): DistributionSlice[] {
   const counts = new Map<string, number>();
 
   for (const row of rows) {
+    const weight = weightOf(row);
+    if (weight <= 0) continue;
     for (const genre of splitGenres(row.genre)) {
-      counts.set(genre, (counts.get(genre) ?? 0) + 1);
+      counts.set(genre, (counts.get(genre) ?? 0) + weight);
     }
   }
 
@@ -496,6 +511,81 @@ export function capDistributionSlices(
   const otherPercent = folded.reduce((sum, slice) => sum + slice.percent, 0);
 
   return [...kept, { key: '__other__', label: 'Other', count: otherCount, percent: otherPercent }];
+}
+
+/** One measure's worth of the Breakdown section's four charts. */
+export interface BreakdownSet {
+  readonly platforms: readonly DistributionSlice[];
+  readonly ownership: readonly DistributionSlice[];
+  readonly genres: readonly DistributionSlice[];
+  /** Always five buckets, 1★ to 5★ in order, zeros included — a rating is an ordinal scale. */
+  readonly ratings: readonly DistributionSlice[];
+}
+
+export interface Breakdowns {
+  /** How many GAMES — collection wrappers excluded from every count but ownership. */
+  readonly games: BreakdownSet;
+  /** How many HOURS, base + DLC — every row that carries hours, wrappers included. */
+  readonly hours: BreakdownSet;
+}
+
+const RATING_VALUES = [1, 2, 3, 4, 5] as const;
+
+function ratingBuckets(slices: readonly DistributionSlice[]): DistributionSlice[] {
+  const byKey = new Map(slices.map((slice) => [slice.key, slice]));
+  return RATING_VALUES.map((value) => {
+    const key = String(value);
+    return byKey.get(key) ?? { key, label: `${value}★`, count: 0, percent: 0 };
+  });
+}
+
+/**
+ * The Breakdown section, counted two ways (owner, 2026-12-04: a Games · Hours
+ * switch — "Steam has the most games but PS5 has the most hours").
+ *
+ * GAMES follows the counting rule: platform, genre and rating count
+ * `countableGames`, so a collection is not a fourth PS4 beside its own three
+ * titles; ownership counts every row, because it is a fact about a purchase
+ * and lives on the set (its titles carry none).
+ *
+ * HOURS follows the hours: every row with hours, base + DLC, wrappers
+ * included — an unsplit set's hours live only on the set, and a rolled-up
+ * set arrives with none (`collectionAdjustedRows`), so nothing is counted
+ * twice. A title inside a set takes the SET's ownership, since a member
+ * carries none of its own and its hours were still played on that disc.
+ * Rating has no such inheritance: a set has no rating, so an unsplit set's
+ * hours are simply absent from the rating chart.
+ */
+export function buildBreakdowns(baseRows: readonly GameStatRow[], dlc: readonly GameDlcRow[]): Breakdowns {
+  const countable = countableGames(baseRows);
+  const platformLabel = (key: string): string => PLATFORM_LABELS[key as GamePlatform];
+  const ownershipLabel = (key: string): string => (key === 'physical' ? 'Physical' : 'Digital');
+  const ratingKey = (row: GameStatRow): string | null => (row.rating === null ? null : String(row.rating));
+  const ratingLabel = (key: string): string => `${key}★`;
+
+  const withHours = withDlcTotals(baseRows, dlc);
+  const tenths = (row: GameStatRow): number => row.hoursTenths ?? 0;
+  const ownershipById = new Map(baseRows.map((row) => [row.id, row.ownership]));
+  const inheritedOwnership = (row: GameStatRow): string | null =>
+    row.ownership ??
+    (row.collectionId === null || row.collectionId === row.id
+      ? null
+      : (ownershipById.get(row.collectionId) ?? null));
+
+  return {
+    games: {
+      platforms: buildDistribution(countable, (row) => row.platform, platformLabel),
+      ownership: buildDistribution(baseRows, (row) => row.ownership, ownershipLabel),
+      genres: buildGenreDistribution(countable),
+      ratings: ratingBuckets(buildDistribution(countable, ratingKey, ratingLabel)),
+    },
+    hours: {
+      platforms: buildDistribution(withHours, (row) => row.platform, platformLabel, tenths),
+      ownership: buildDistribution(withHours, inheritedOwnership, ownershipLabel, tenths),
+      genres: buildGenreDistribution(withHours, tenths),
+      ratings: ratingBuckets(buildDistribution(withHours, ratingKey, ratingLabel, tenths)),
+    },
+  };
 }
 
 /**
@@ -673,6 +763,8 @@ export interface YearFigures {
   readonly year: number;
   /** Games whose first-played year is this year — the year table's own count. */
   readonly started: number;
+  /** Games with hours in this year — the year table's Played. */
+  readonly played: number;
   /** Hours credited to this year by the year table (splits and DLC included). */
   readonly hoursTenths: number;
   /** Trophies credited to this year by the year table. */
@@ -727,6 +819,7 @@ export function yearFigures(
   return {
     year,
     started: row?.startedCount ?? 0,
+    played: row?.playedCount ?? 0,
     hoursTenths: row?.hoursTenths ?? 0,
     trophies: row?.achievements ?? 0,
     spendCents: baseSpend + dlcSpend,
