@@ -676,9 +676,9 @@ The owner's pick of one game per year (2026-12-04), on its own tab: `/games/goty
   - **Card face.** The card is a gold card face (`GotyFace`, `.goty-face`) of polished warm gold.
     It has a bright highlight at the top, a deeper middle, and a lift at the base that keeps the band's
     lettering readable.
-  - **Wall sizes.** A 7px edge and a 40px band with 17px lettering at full size, easing down on a
+  - **Wall sizes.** An 8px edge and a 40px band with 17px lettering at full size, easing down on a
     phone. The owner tuned this between two misses: 12px/47px was too thick, and 6px/32px with
-    14px lettering was too thin and too small. 9px came next, and the owner settled on 7px.
+    14px lettering was too thin and too small. 9px and 7px came next, and the owner settled on 8px.
   - **Library sizes** (`.goty-slim`). A fixed 4px edge and 28px band, with the year at 13px. At
     9px it could not be read.
   - **Art window.** The cover sits in a window cut into it (`.goty-window`). The window uses the SAME

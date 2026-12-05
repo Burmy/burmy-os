@@ -593,15 +593,15 @@ button:not(:disabled) {
      reads the same at ~170px on a phone, ~400px in the library and ~640px on
      the wall. Colours are fixed, not themed: a printed, metal object looks
      the same in light and dark mode. */
-  /* Wall: a 7px edge and a 40px band with 17px lettering at full size, easing
+  /* Wall: an 8px edge and a 40px band with 17px lettering at full size, easing
      down on a phone's ~170px card. Tuned by the owner on 2026-12-04 between
      two misses: 12px/47px read as "too thick", and 6px/32px with 14px
-     lettering as too thin and too small; then 9px, settled at 7px. Library (`.goty-slim`): a fixed 4px
+     lettering as too thin and too small; then 9px and 7px, settled at 8px. Library (`.goty-slim`): a fixed 4px
      edge and a 28px band with 13px lettering. At 9px the year could not be
      read at all. */
   .goty-sized {
     container-type: inline-size;
-    --goty-edge: clamp(4px, 1.45cqi, 7px);
+    --goty-edge: clamp(4px, 1.65cqi, 8px);
     /* One radius for the card AND its art window (owner, 2026-12-04: "the
        radius should be the same"). The window's own smaller radius read as a
        mismatch against the card's corners. */
