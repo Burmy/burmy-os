@@ -7,9 +7,9 @@ import { requireOwner } from '@/server/auth/owner';
 import { listDlc } from '@/server/db/games/dlc';
 import { GameAlreadyGotyError, GameNotFoundError } from '@/server/db/games/errors';
 import { listGameStatRows } from '@/server/db/games/games';
-import { clearGotyPick, setGotyPick } from '@/server/db/games/goty';
+import { clearGotyPick, listGotyPicks, setGotyPick } from '@/server/db/games/goty';
 import { listPlayYears } from '@/server/db/games/play-years';
-import { gotyRefusal } from '@/server/games/goty';
+import { type GotyYear, buildGotyYears, gotyRefusal } from '@/server/games/goty';
 import { type ActionResult, fail, ok } from './action-result';
 
 /**
@@ -52,6 +52,25 @@ export async function setGameOfTheYearAction(year: number, gameId: string): Prom
   }
   revalidatePath('/games', 'layout');
   return ok();
+}
+
+/**
+ * One year's card data — its candidates and current winner — for the picker
+ * the game panel opens ("Change", owner 2026-12-04). Fetched on demand, so
+ * opening the panel never pays for it. `null` for a year with no card.
+ */
+export async function getGotyYearAction(year: number): Promise<GotyYear | null> {
+  const owner = await requireOwner();
+  const parsed = yearSchema.safeParse(year);
+  if (!parsed.success) return null;
+  const [rows, playYears, dlc, picks] = await Promise.all([
+    listGameStatRows(owner.userId),
+    listPlayYears(owner.userId),
+    listDlc(owner.userId),
+    listGotyPicks(owner.userId),
+  ]);
+  const years = buildGotyYears(rows, playYears, dlc, picks, new Date().getUTCFullYear());
+  return years.find((entry) => entry.year === parsed.data) ?? null;
 }
 
 export async function clearGameOfTheYearAction(year: number): Promise<ActionResult> {

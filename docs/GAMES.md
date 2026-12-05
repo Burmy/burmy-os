@@ -667,14 +667,29 @@ The owner's pick of one game per year (2026-12-04), on its own tab: `/games/goty
   - `setGameOfTheYearAction` re-checks eligibility on the server (`gotyRefusal`). A stale page or a
     crafted call cannot crown a game with no hours in that year.
 - **Stale picks are kept.** If the owner edits a winner's year split so it no longer has hours in its
-  year, the pick stays. The card warns "No longer played in {year}" and offers Change. Nothing the
-  owner chose disappears without them seeing it.
-- **The card.** Cover, year, title, platform, hours that year and rating. The cover opens the game
-  panel, and the ⋯ menu offers Change game or Remove.
-- **Elsewhere.**
-  - The game panel shows "Game of the Year {year}", linking to the tab.
-  - The library cover carries a "GOTY {year}" pill in its top-RIGHT corner.
-  - It is a text pill, not a trophy glyph, because the trophy already means platinum on that card.
+  year, the pick stays. Nothing the owner chose disappears without them seeing it.
+  - The card wears a small amber "!", and hovering it says "No longer played in {year}".
+  - The game panel says the same, next to Change.
+- **The card is a trading card, and nothing else** (owner, 2026-12-04, revising the first version's
+  title-and-stats card).
+  - It is the cover art on the library's `FoilCard`, with the same tilt and glare. It has its own
+    GOLD foil tone (`data-foil='goty'`), distinct from platinum's prism and wishlist's frost.
+  - It has a thin gold edge (`.goty-frame`) and a gold stamp: "GOTY 2025", or "GOTY 2026 · so far"
+    for the year in progress.
+  - The stamp is the only text. The title lives in the accessible name and the `title` tooltip, as
+    on the library card.
+  - Cards are larger than library covers: a container-width grid, two columns on a phone.
+- **Card back.** A year with no winner is a face-down card back (`.goty-back`): a patterned dark
+  card with a gold "B". Clicking it opens the picker. The winner turns over once (`.goty-reveal`),
+  right after the pick and never on page load. Reduced motion skips the flip.
+- **Changing a pick happens in the game panel.** The card carries no menu, and clicking it opens the
+  panel. Its "Game of the Year {year} · Change · Remove" line is `goty-panel-line.tsx`.
+  - Change fetches that year's candidates on demand (`getGotyYearAction`) and reuses the wall's
+    picker.
+  - The panel's own data only carries `{ year, stale }`. The stale check's three reads run only
+    for a game that IS a winner.
+- **The library cover** wears the same thin gold edge, with no text. It is a material like platinum's
+  foil, not a sticker on the art, and the two combine when a game is both.
 - **Code.** The domain logic is in `src/server/games/goty.ts`, the DAL in
   `src/server/db/games/goty.ts` and the actions in `src/features/games/goty-actions.ts`.
 

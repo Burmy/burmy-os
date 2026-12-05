@@ -7,7 +7,8 @@ import { cn } from '@/lib/utils';
 /** How far the card tilts at the very edge of its own box. */
 const MAX_TILT_DEG = 9;
 
-export type FoilTone = 'platinum' | 'wishlist' | null;
+/** `goty` is the Game of the Year card's gold (2026-12-04) — its own page only, never the library. */
+export type FoilTone = 'platinum' | 'wishlist' | 'goty' | null;
 
 /**
  * The library grid's hover treatment — a pointer-tracked glare plus, for

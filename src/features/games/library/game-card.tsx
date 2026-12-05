@@ -89,9 +89,10 @@ export const GameCard = memo(function GameCard({
   readonly memberCount?: number;
   /**
    * The year this game is the owner's Game of the Year (2026-12-04). Marked
-   * with a pill in the top-RIGHT corner — the third pill exception, same
-   * style as the countdown and the collection count. Not a trophy glyph:
-   * the trophy already means platinum on this card.
+   * by the thin gold edge its Game of the Year card wears (`.goty-frame`) —
+   * wordless, like the rest of the card, and a MATERIAL like platinum's foil
+   * rather than a sticker on the art. It combines with platinum's foil when a
+   * game is both. Not a trophy glyph: the trophy already means platinum.
    */
   readonly gotyYear?: number | null;
   /**
@@ -193,16 +194,7 @@ export const GameCard = memo(function GameCard({
           </span>
         )}
 
-        {/* Top-right, so it never meets the countdown or the collection count
-            (top-left) or the platinum/wishlist mark (bottom-right). */}
-        {gotyYear === null ? null : (
-          <span
-            aria-hidden
-            className="absolute top-2 right-2 z-20 rounded-md bg-black/75 px-1.5 py-0.5 text-[0.6875rem] font-medium tracking-wide text-white uppercase"
-          >
-            GOTY {gotyYear}
-          </span>
-        )}
+        {gotyYear === null ? null : <span aria-hidden className="goty-frame" />}
 
         {/* A SOLID mark, not an outline in a black puck. The puck was there to
             keep a thin 14px outline legible against arbitrary box art, but it

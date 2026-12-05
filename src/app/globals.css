@@ -528,6 +528,93 @@ button:not(:disabled) {
     opacity: calc(0.22 + (var(--card-opacity) * 0.78));
   }
 
+  /* ── Game of the Year: warm gold, the prize metal ──────────────────────────
+     Different in KIND from both others (owner, 2026-12-04): platinum is a
+     muted prism, wishlist a hueless frost, and the one card a year the owner
+     crowns is gold. Same two-gradient parallax as platinum — the foil slides
+     against the glare — over a narrow band of gold hues only, so it reads as
+     metal catching light rather than as colour. Faintly visible at rest, like
+     the other two. */
+  .foil-card[data-foil='goty'] .foil-card__shine {
+    background-image:
+      repeating-linear-gradient(
+        115deg,
+        hsl(45 85% 58%) 0%,
+        hsl(36 80% 40%) 7%,
+        hsl(50 95% 74%) 14%,
+        hsl(33 75% 36%) 21%,
+        hsl(45 85% 58%) 28%
+      ),
+      repeating-linear-gradient(
+        90deg,
+        hsl(0 0% 0%) 0px,
+        hsl(0 0% 0%) 1px,
+        hsl(0 0% 40%) 1px,
+        hsl(0 0% 40%) 2px
+      );
+    background-position:
+      calc(((50% - var(--background-x)) * 2.6) + 50%) calc(((50% - var(--background-y)) * 3.5) + 50%),
+      center center;
+    mix-blend-mode: color-dodge;
+    filter: brightness(0.8) contrast(1.6) saturate(1.1);
+    opacity: calc(0.25 + (var(--card-opacity) * 0.6));
+  }
+
+  /* The thin metallic gold edge a Game of the Year card wears — on its own
+     card and on the winner's library cover. A gradient RING, not a border:
+     `border-image` ignores `border-radius`, so the gradient is painted over
+     the whole box and masked down to a 2px band (content-box XOR border-box).
+     Inside the rotator, so it tilts with the card. */
+  .goty-frame {
+    position: absolute;
+    inset: 0;
+    z-index: 13;
+    padding: 2px;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(
+      135deg,
+      hsl(46 80% 80%),
+      hsl(42 70% 48%) 30%,
+      hsl(48 95% 84%) 50%,
+      hsl(36 70% 38%) 72%,
+      hsl(45 80% 70%)
+    );
+    mask:
+      linear-gradient(#000 0 0) content-box exclude,
+      linear-gradient(#000 0 0);
+    transform: translateZ(1px);
+  }
+
+  /* The face-down card back an empty year shows: a dark card with a fine
+     diagonal weave, the way a trading card's back is patterned rather than
+     blank. Colours are fixed, not themed — a card back is a printed object
+     and looks the same in light and dark mode. */
+  .goty-back {
+    background-color: hsl(240 6% 10%);
+    background-image:
+      radial-gradient(circle at 50% 42%, hsl(42 60% 45% / 0.22), transparent 60%),
+      repeating-linear-gradient(45deg, hsl(0 0% 100% / 0.035) 0 2px, transparent 2px 9px),
+      repeating-linear-gradient(-45deg, hsl(0 0% 100% / 0.035) 0 2px, transparent 2px 9px);
+  }
+
+  /* The one-time turn-over after a pick: the winner's face swings in from
+     edge-on. Played once, by the card that was just picked — never on page
+     load (see `goty-wall.tsx`). On the OUTER wrapper, because the rotator's
+     own `transform` belongs to the pointer tilt. */
+  .goty-reveal {
+    animation: goty-reveal 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+
+  @keyframes goty-reveal {
+    from {
+      transform: perspective(900px) rotateY(-90deg);
+    }
+    to {
+      transform: perspective(900px) rotateY(0deg);
+    }
+  }
+
   /**
    * Reduced motion: kill the tilt and freeze the foil's position, but keep the
    * card's own opacity change. The point of the effect is legibility of state
@@ -544,6 +631,10 @@ button:not(:disabled) {
     .foil-card__shine {
       background-position: center center !important;
       transition: opacity 0.2s ease-out;
+    }
+
+    .goty-reveal {
+      animation: none;
     }
   }
 }

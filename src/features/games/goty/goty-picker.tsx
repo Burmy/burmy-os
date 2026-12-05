@@ -24,10 +24,13 @@ import { setGameOfTheYearAction } from '../goty-actions';
 export function GotyPicker({
   entry,
   onOpenChange,
+  onPicked,
 }: {
   /** The year being picked for; `null` closes the dialog. */
   readonly entry: GotyYear | null;
   readonly onOpenChange: (open: boolean) => void;
+  /** After a pick is saved — the wall flips the card, the panel refreshes. */
+  readonly onPicked?: (year: number, gameId: string) => void;
 }): React.ReactElement {
   const [query, setQuery] = useState('');
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -51,6 +54,7 @@ export function GotyPicker({
       toast.success(`${candidate.title} is your Game of the Year for ${String(entry.year)}`);
       setQuery('');
       onOpenChange(false);
+      onPicked?.(entry.year, candidate.gameId);
     } finally {
       setPendingId(null);
     }

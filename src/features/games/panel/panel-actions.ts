@@ -8,11 +8,15 @@ import {
   type CollectionMember,
   type Game,
   getGame,
+  listGameStatRows,
   listCollectionCandidates,
   listCollectionMembers,
   listCollectionOptions,
 } from '@/server/db/games/games';
+import { listDlc } from '@/server/db/games/dlc';
 import { getGotyYearForGame } from '@/server/db/games/goty';
+import { listPlayYears } from '@/server/db/games/play-years';
+import { gotyRefusal } from '@/server/games/goty';
 import { PLATFORM_LABELS } from '@/server/games/taxonomy';
 
 /**
@@ -34,8 +38,11 @@ export interface GamePanelData {
     readonly title: string;
     readonly subtitle: string;
   }[];
-  /** The year this game is the owner's Game of the Year, or `null`. */
-  readonly gotyYear: number | null;
+  /**
+   * The year this game is the owner's Game of the Year, and whether that pick
+   * has gone stale (no hours in that year any more). `null` when it won none.
+   */
+  readonly goty: { readonly year: number; readonly stale: boolean } | null;
 }
 
 const idSchema = z.string().uuid();
@@ -89,6 +96,20 @@ export async function getGamePanelAction(id: string): Promise<GamePanelData | nu
       title: row.title,
       subtitle: PLATFORM_LABELS[row.platform],
     })),
-    gotyYear,
+    goty: gotyYear === null ? null : { year: gotyYear, stale: await isStale(owner.userId, game.id, gotyYear) },
   };
+}
+
+/**
+ * Whether a winner no longer has hours in its year. Only asked for a game that
+ * IS a winner — one in a library of ~190 — so an ordinary panel open pays for
+ * none of these three reads.
+ */
+async function isStale(ownerId: string, gameId: string, year: number): Promise<boolean> {
+  const [rows, playYears, dlc] = await Promise.all([
+    listGameStatRows(ownerId),
+    listPlayYears(ownerId),
+    listDlc(ownerId),
+  ]);
+  return gotyRefusal(rows, playYears, dlc, year, gameId) !== null;
 }

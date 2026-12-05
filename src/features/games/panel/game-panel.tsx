@@ -1,8 +1,7 @@
 'use client';
 
 import Image from 'next/image';
-import Link from 'next/link';
-import { Award, ChevronRight, Gamepad2, Plus, Trash2, Trophy, X } from 'lucide-react';
+import { ChevronRight, Gamepad2, Plus, Trash2, Trophy, X } from 'lucide-react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { useEffect, useState, useTransition } from 'react';
 
@@ -35,6 +34,7 @@ import {
   PLATFORM_LABELS,
   PLATFORM_PICKER_OPTIONS,
 } from '@/server/games/taxonomy';
+import { GotyPanelLine } from '../goty/goty-panel-line';
 import { DlcGrid } from './dlc-grid';
 import { type GamePanelSeed, isFullGame } from './game-panel-context';
 import { type GamePanelData, getGamePanelAction } from './panel-actions';
@@ -250,14 +250,8 @@ export function GamePanel({
               {game === null ? null : (
                 <MetaLine game={game} memberCount={current?.members.length ?? 0} />
               )}
-              {current === null || current.gotyYear === null ? null : (
-                <Link
-                  href="/games/goty"
-                  className="text-muted-foreground hover:text-foreground mt-1.5 inline-flex items-center gap-1 text-sm transition-colors"
-                >
-                  <Award className="size-3.5" aria-hidden />
-                  Game of the Year {current.gotyYear}
-                </Link>
+              {current === null || current.goty === null ? null : (
+                <GotyPanelLine goty={current.goty} onChanged={refresh} />
               )}
               {game !== null && game.status === 'wanted' ? (
                 <button

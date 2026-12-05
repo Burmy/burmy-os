@@ -161,7 +161,7 @@ function panelData(overrides: Partial<PanelData> = {}): PanelData {
     collection: null,
     collectionOptions: [],
     collectionCandidates: [],
-    gotyYear: null,
+    goty: null,
     ...overrides,
   };
 }
