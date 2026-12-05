@@ -127,40 +127,36 @@ export function YearlyBreakdownTable({
   );
 
   const entries = open === null ? [] : buildYearCell(games, playYears, dlc, open.row, open.column);
-  // The Hours column takes the table's spare width (owner, 2026-12-04: "a lot
-  // of white space in between") and spends it on a bar per row, scaled to the
-  // biggest year. The other columns are fixed and narrow.
-  const maxTenths = Math.max(1, noYear.hoursTenths, ...rows.map((row) => row.hoursTenths));
-  const hoursCell = (row: YearCellRow, tenths: number, faded = false): React.ReactElement => (
-    <span className="flex items-center justify-end gap-4">
-      <HoursBar tenths={tenths} max={maxTenths} faded={faded} />
-      <span className="w-20 shrink-0">{cell(row, 'hours', formatHours(hours(tenths)))}</span>
-    </span>
-  );
 
   return (
     <>
-      <Table>
+      {/* Fixed layout, Year a little wider and the four figures sharing the
+          rest evenly (owner, 2026-12-04: "a lot of white space in between").
+          Auto layout left the gaps uneven — one huge gap after Year, narrow
+          ones elsewhere — which read as empty rather than as columns. */}
+      <Table className="table-fixed">
         <TableHeader>
           <TableRow>
-            <TableHead className="w-40">Year</TableHead>
-            <TableHead className="w-24 text-right" title="Games first played this year">
+            <TableHead className="w-[24%]">Year</TableHead>
+            <TableHead className="text-right" title="Games first played this year">
               Started
             </TableHead>
             <TableHead
-              className="w-24 text-right"
+              className="text-right"
               title="Games with hours recorded in this year, including ones started earlier"
             >
               Played
             </TableHead>
-            <TableHead className="min-w-56 text-right">Hours</TableHead>
-            <TableHead className="w-36 text-right">Achievements</TableHead>
+            <TableHead className="text-right">Hours</TableHead>
+            <TableHead className="text-right">Achievements</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {rows.map((row) => (
             <TableRow key={row.year}>
-              <TableCell className={cn('font-medium', row.year === currentYear && 'text-foreground')}>
+              <TableCell
+                className={cn('font-medium', row.year === currentYear && 'text-foreground')}
+              >
                 {row.year}
                 {row.year === currentYear ? (
                   <span className="text-muted-foreground ml-2 text-xs">in progress</span>
@@ -173,7 +169,7 @@ export function YearlyBreakdownTable({
                 {cell(row.year, 'played', String(row.playedCount))}
               </TableCell>
               <TableCell className="tabular text-right">
-                {hoursCell(row.year, row.hoursTenths, row.year === currentYear)}
+                {cell(row.year, 'hours', formatHours(hours(row.hoursTenths)))}
               </TableCell>
               <TableCell className="tabular text-right">
                 {cell(row.year, 'achievements', String(row.achievements))}
@@ -193,7 +189,7 @@ export function YearlyBreakdownTable({
               </TableCell>
               <TableCell className="tabular text-right">—</TableCell>
               <TableCell className="tabular text-right">
-                {hoursCell('no-year', noYear.hoursTenths)}
+                {cell('no-year', 'hours', formatHours(hours(noYear.hoursTenths)))}
               </TableCell>
               <TableCell className="tabular text-right">
                 {cell('no-year', 'achievements', String(noYear.achievements))}
@@ -211,7 +207,7 @@ export function YearlyBreakdownTable({
               <TableCell className="tabular text-right">—</TableCell>
               <TableCell className="tabular text-right">—</TableCell>
               <TableCell className="tabular text-right">
-                <span className="inline-block w-20">{cell('unattributed', 'hours', signedHours(unattributedTenths))}</span>
+                {cell('unattributed', 'hours', signedHours(unattributedTenths))}
               </TableCell>
               <TableCell className="tabular text-right">—</TableCell>
             </TableRow>
@@ -223,7 +219,7 @@ export function YearlyBreakdownTable({
             </TableCell>
             <TableCell className="tabular text-right">—</TableCell>
             <TableCell className="tabular text-right">
-              <span className="inline-block w-20">{cell('total', 'hours', formatHours(hours(totals.hoursTenths)))}</span>
+              {cell('total', 'hours', formatHours(hours(totals.hoursTenths)))}
             </TableCell>
             <TableCell className="tabular text-right">
               {cell('total', 'achievements', String(totals.achievements))}
@@ -353,7 +349,9 @@ function EntryRow({
                 key={line.dlcName ?? '__base__'}
                 className="text-muted-foreground mt-0.5 flex gap-2 text-xs"
               >
-                <span className="truncate">{line.dlcName === null ? 'Base game' : `DLC: ${line.dlcName}`}</span>
+                <span className="truncate">
+                  {line.dlcName === null ? 'Base game' : `DLC: ${line.dlcName}`}
+                </span>
                 <span className="tabular ml-auto shrink-0">{formatValue(column, line.value)}</span>
               </span>
             ))
@@ -371,33 +369,12 @@ function EntryRow({
   return onOpen === null ? (
     <div className={shape}>{body}</div>
   ) : (
-    <button type="button" className={cn(shape, 'hover:bg-muted/60 focus-visible:bg-muted/60')} onClick={onOpen}>
+    <button
+      type="button"
+      className={cn(shape, 'hover:bg-muted/60 focus-visible:bg-muted/60')}
+      onClick={onOpen}
+    >
       {body}
     </button>
-  );
-}
-
-/**
- * A row's hours as a share of the biggest row — decoration beside the number,
- * never instead of it, so it is hidden from assistive tech. The year in
- * progress is faded, as on the Hours chart above.
- */
-function HoursBar({
-  tenths,
-  max,
-  faded,
-}: {
-  readonly tenths: number;
-  readonly max: number;
-  readonly faded: boolean;
-}): React.ReactElement {
-  const percent = Math.max(0, Math.min(100, (tenths / max) * 100));
-  return (
-    <span aria-hidden="true" className="bg-muted/60 block h-1.5 min-w-16 flex-1 overflow-hidden rounded-full">
-      <span
-        className={cn('block h-full rounded-full', faded && 'opacity-45')}
-        style={{ width: `${String(percent)}%`, backgroundColor: 'var(--color-chart-cat-1)' }}
-      />
-    </span>
   );
 }

@@ -1516,7 +1516,7 @@ The drill-down is computed in the browser from data the page already holds.
 The page now reads in this order:
 - All time cards
 - This-year cards against all of last year
-- Trends, three taller bar charts
+- Trends, four taller bar charts, two to a row (spend per year added)
 - Year by year
 - Breakdown, with a Games · Hours switch
 - Leaderboards and fact tiles

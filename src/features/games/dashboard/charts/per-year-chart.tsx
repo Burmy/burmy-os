@@ -1,49 +1,76 @@
 'use client';
 
-import { Bar, CartesianGrid, Cell, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import {
+  Bar,
+  CartesianGrid,
+  Cell,
+  ComposedChart,
+  Line,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 
 import { TOOLTIP_STYLES } from '@/components/ui/chart-utils';
-import type { YearlyBreakdownRow } from '@/server/games/stats';
+import { formatPriceCents } from '@/server/games/money';
 import { formatAxisHours, niceAxis } from '../chart-utils';
 
-type Metric = 'started' | 'hours' | 'trophies';
+type Metric = 'started' | 'hours' | 'trophies' | 'spend';
+
+/** One bar: a year and its total for the chart's metric. */
+export interface PerYearPoint {
+  readonly year: number;
+  readonly value: number;
+}
+
+/** "$250" on the axis — whole dollars; the tooltip keeps the cents. */
+function formatAxisDollars(cents: number): string {
+  return '$' + Math.round(cents / 100).toLocaleString('en-US');
+}
 
 const METRICS: Record<
   Metric,
   {
-    readonly value: (row: YearlyBreakdownRow) => number;
     readonly name: string;
     readonly color: string;
     readonly format: (value: number) => string;
+    /** Y-axis labels, when they differ from the plain number. */
+    readonly axis?: (value: number) => string;
     readonly empty: string;
   }
 > = {
   started: {
-    value: (row) => row.startedCount,
     name: 'Games started',
     color: 'var(--color-chart-cat-2)',
     format: String,
     empty: 'No years with games yet.',
   },
   hours: {
-    value: (row) => row.hoursTenths,
     name: 'Hours',
     color: 'var(--color-chart-cat-1)',
     format: formatAxisHours,
+    axis: formatAxisHours,
     empty: 'No years with play time yet.',
   },
   trophies: {
-    value: (row) => row.achievements,
     name: 'Trophies',
     color: 'var(--color-chart-cat-3)',
     format: (value) => value.toLocaleString('en-US'),
     empty: 'No years with achievements yet.',
   },
+  spend: {
+    name: 'Spent',
+    color: 'var(--color-chart-cat-4)',
+    format: formatPriceCents,
+    axis: formatAxisDollars,
+    empty: 'No years with spending yet.',
+  },
 };
 
 /**
- * One of the three Trends charts — games started, hours and trophies per
- * year. BARS since 2026-12-04 (owner: "keep three, make taller"): each is a
+ * One of the four Trends charts — games started, hours, trophies and spend
+ * per year (spend added 2026-12-04, so the four sit two to a row). BARS since 2026-12-04 (owner: "keep three, make taller"): each is a
  * year's TOTAL, a separate quantity per year, and a line between two totals
  * draws a ramp through months nobody measured. They replaced three
  * near-identical line-chart files.
@@ -61,37 +88,49 @@ const METRICS: Record<
  * plots the same value as the bar, so it stays out of the tooltip.
  */
 export function PerYearChart({
-  rows,
+  points,
   metric,
   currentYear,
 }: {
-  readonly rows: readonly YearlyBreakdownRow[];
+  readonly points: readonly PerYearPoint[];
   readonly metric: Metric;
   readonly currentYear: number;
 }): React.ReactElement {
   const spec = METRICS[metric];
-  if (rows.length === 0) {
+  if (points.length === 0) {
     return <p className="text-muted-foreground py-12 text-center text-sm">{spec.empty}</p>;
   }
 
-  const sorted = [...rows].sort((a, b) => a.year - b.year);
+  const sorted = [...points].sort((a, b) => a.year - b.year);
   const inProgressIndex = sorted.findIndex((row) => row.year === currentYear);
   const data = sorted.map((row, index) => {
-    const value = spec.value(row);
+    const value = row.value;
     return {
       year: row.year,
       value,
       // Solid through finished years; dashed for the one step into this year.
       done: index === inProgressIndex ? null : value,
-      partial: inProgressIndex > 0 && (index === inProgressIndex || index === inProgressIndex - 1) ? value : null,
+      partial:
+        inProgressIndex > 0 && (index === inProgressIndex || index === inProgressIndex - 1)
+          ? value
+          : null,
     };
   });
   const axis = niceAxis(data.map((row) => row.value));
-  const dot = { r: 3, fill: 'var(--color-foreground)', stroke: 'var(--color-card)', strokeWidth: 2 };
+  const dot = {
+    r: 3,
+    fill: 'var(--color-foreground)',
+    stroke: 'var(--color-card)',
+    strokeWidth: 2,
+  };
 
   return (
     <ResponsiveContainer width="100%" height={300}>
-      <ComposedChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 4 }} barCategoryGap="20%">
+      <ComposedChart
+        data={data}
+        margin={{ top: 8, right: 8, left: 0, bottom: 4 }}
+        barCategoryGap="20%"
+      >
         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--color-border)" />
         <XAxis
           dataKey="year"
@@ -101,18 +140,20 @@ export function PerYearChart({
           interval="preserveStartEnd"
         />
         <YAxis
-          {...(metric === 'hours' ? { tickFormatter: formatAxisHours } : {})}
+          {...(spec.axis === undefined ? {} : { tickFormatter: spec.axis })}
           domain={axis.domain}
           ticks={axis.ticks}
           allowDecimals={false}
           tick={{ fontSize: 12, fill: 'var(--color-muted-foreground)' }}
           tickLine={false}
           axisLine={false}
-          width={metric === 'hours' ? 56 : 40}
+          width={spec.axis === undefined ? 40 : 56}
         />
         <Tooltip
           formatter={(value) => [spec.format(Number(value)), spec.name]}
-          labelFormatter={(label) => (Number(label) === currentYear ? `${String(label)} (in progress)` : String(label))}
+          labelFormatter={(label) =>
+            Number(label) === currentYear ? `${String(label)} (in progress)` : String(label)
+          }
           {...TOOLTIP_STYLES}
         />
         <Bar dataKey="value" name={spec.name} radius={[4, 4, 0, 0]} maxBarSize={28}>

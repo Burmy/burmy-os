@@ -18,7 +18,11 @@ type Measure = 'games' | 'hours';
  * The section frame is drawn here rather than with `Section`, because the
  * switch belongs in the heading row and `Section` has no slot for it.
  */
-export function BreakdownSection({ breakdowns }: { readonly breakdowns: Breakdowns }): React.ReactElement {
+export function BreakdownSection({
+  breakdowns,
+}: {
+  readonly breakdowns: Breakdowns;
+}): React.ReactElement {
   const [measure, setMeasure] = useState<Measure>('games');
   const set = breakdowns[measure];
   const color = measure === 'hours' ? 'var(--color-chart-cat-1)' : 'var(--color-chart-cat-2)';
@@ -80,14 +84,22 @@ export function BreakdownSection({ breakdowns }: { readonly breakdowns: Breakdow
 /** A plain label over one chart inside a section — never a nested bordered box. */
 export function ChartBlock({
   label,
+  hint,
   children,
 }: {
   readonly label: string;
+  /** A short qualifier after the label, for a chart whose figure is an approximation. */
+  readonly hint?: string;
   readonly children: React.ReactNode;
 }): React.ReactElement {
   return (
     <div>
-      <h3 className="text-muted-foreground mb-2 text-xs font-medium">{label}</h3>
+      <h3 className="text-muted-foreground mb-2 text-xs font-medium">
+        {label}
+        {hint === undefined ? null : (
+          <span className="ml-1.5 font-normal opacity-80">· {hint}</span>
+        )}
+      </h3>
       {children}
     </div>
   );

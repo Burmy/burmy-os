@@ -606,7 +606,10 @@ request. Top to bottom:
   - The colour rule is the hobby's: more is green, less is red, no change is grey.
   - The figures come from `buildYearComparison`, which reads the year table, so the cards and the
     table cannot disagree.
-- **Trends**: three bar charts, games started / hours / trophies per year.
+- **Trends**: four bar charts, two to a row: games started, hours, trophies and spend per year.
+  - Spend per year is `yearFigures(...).spendCents` for each year. It uses the same
+    first-played-year approximation as the this-year cards, because purchase dates are not recorded,
+    and the chart's label says so.
   - They were line charts until 2026-12-04. Each point is a year's TOTAL, and a line between two
     totals draws a ramp through months nobody measured.
   - The year in progress is drawn faded.
@@ -617,8 +620,9 @@ request. Top to bottom:
   each with what it added to the cell.
   - A split game shows its share ("120.4h · of 260.1h total"), and DLC appears as its own line.
   - Clicking a game closes the dialog and opens the game panel.
-  - Started, Played and Achievements are fixed and narrow. Hours takes the spare width and draws a
-    bar per row scaled to the biggest row; the bar sits beside the number and never replaces it.
+  - The table uses a fixed layout. Year takes a quarter of the width and the four figures share the
+    rest evenly, so the gaps between columns are even. An hours bar per row was tried and removed
+    (owner, 2026-12-04).
   - The list comes from `buildYearCell` (`src/server/games/year-cells.ts`). It builds per-game
     contributions from exactly the inputs the table sums. `tests/unit/games-year-cells.test.ts`
     asserts that every cell's list adds up to the table's own figure, the Total row included.

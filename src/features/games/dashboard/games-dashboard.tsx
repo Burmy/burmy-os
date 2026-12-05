@@ -16,9 +16,10 @@ import {
   buildYearComparison,
   buildYearlyBreakdown,
   findCallouts,
+  yearFigures,
 } from '@/server/games/stats';
 import { BreakdownSection, ChartBlock } from './breakdown-section';
-import { PerYearChart } from './charts/per-year-chart';
+import { PerYearChart, type PerYearPoint } from './charts/per-year-chart';
 import { TopGames } from './top-games';
 import { YearlyBreakdownTable } from './yearly-breakdown-table';
 
@@ -44,7 +45,7 @@ const SECTION_STACK = 'space-y-5';
  *      put "168 games ↑4 vs 2025" on one card: a lifetime figure beside an
  *      arrow about this year's starts. Splitting the rows makes every arrow
  *      compare like with like.
- *   3. Trends — three per-year bar charts.
+ *   3. Trends — four per-year bar charts, two to a row.
  *   4. Year by year — every number opens the games behind it.
  *   5. Breakdown — platforms, ownership, genres, ratings; games or hours.
  *   6. The four leaderboards and the four fact tiles.
@@ -78,6 +79,14 @@ export function GamesDashboard({
   // With no row for last year there is nothing honest to compare against, and
   // every card simply has no arrow.
   const years = buildYearComparison(rows, dlc, yearly.rows, currentYear);
+  const trend = (value: (row: (typeof yearly.rows)[number]) => number): PerYearPoint[] =>
+    yearly.rows.map((row) => ({ year: row.year, value: value(row) }));
+  // Spend by year comes from `yearFigures`, the same figure — and the same
+  // first-played-year approximation — the year comparison already uses.
+  const spendPoints = yearly.rows.map((row) => ({
+    year: row.year,
+    value: yearFigures(rows, dlc, yearly.rows, row.year).spendCents,
+  }));
   const vs = (
     pick: (figures: YearFiguresLike) => number,
     format: (magnitude: number) => string,
@@ -174,15 +183,30 @@ export function GamesDashboard({
       </CardGroup>
 
       <Section title="Trends">
-        <div className="grid gap-x-10 gap-y-8 lg:grid-cols-3">
+        <div className="grid gap-x-10 gap-y-8 lg:grid-cols-2">
           <ChartBlock label="Games started per year">
-            <PerYearChart rows={yearly.rows} metric="started" currentYear={currentYear} />
+            <PerYearChart
+              points={trend((row) => row.startedCount)}
+              metric="started"
+              currentYear={currentYear}
+            />
           </ChartBlock>
           <ChartBlock label="Hours per year">
-            <PerYearChart rows={yearly.rows} metric="hours" currentYear={currentYear} />
+            <PerYearChart
+              points={trend((row) => row.hoursTenths)}
+              metric="hours"
+              currentYear={currentYear}
+            />
           </ChartBlock>
           <ChartBlock label="Trophies per year">
-            <PerYearChart rows={yearly.rows} metric="trophies" currentYear={currentYear} />
+            <PerYearChart
+              points={trend((row) => row.achievements)}
+              metric="trophies"
+              currentYear={currentYear}
+            />
+          </ChartBlock>
+          <ChartBlock label="Spend per year" hint="by the year each game was first played">
+            <PerYearChart points={spendPoints} metric="spend" currentYear={currentYear} />
           </ChartBlock>
         </div>
       </Section>
