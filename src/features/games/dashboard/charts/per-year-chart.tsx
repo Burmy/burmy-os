@@ -1,6 +1,6 @@
 'use client';
 
-import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, CartesianGrid, Cell, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
 import { TOOLTIP_STYLES } from '@/components/ui/chart-utils';
 import type { YearlyBreakdownRow } from '@/server/games/stats';
@@ -52,6 +52,13 @@ const METRICS: Record<
  * strength short bar at the end of the row reads as a bad year rather than an
  * unfinished one. Oldest first: an axis is read left to right, even though the
  * table under it is newest first.
+ *
+ * A line runs across the bar tops (owner, 2026-12-04: "add lines to the bar as
+ * well") so the direction reads at a glance. It is drawn in the text ink, not
+ * the bar colour, or it would vanish into the bars it sits on. The last step,
+ * into the year in progress, is DASHED — the same honesty as the faded bar: a
+ * solid line falling into a half-finished year reads as a decline. The line
+ * plots the same value as the bar, so it stays out of the tooltip.
  */
 export function PerYearChart({
   rows,
@@ -67,14 +74,24 @@ export function PerYearChart({
     return <p className="text-muted-foreground py-12 text-center text-sm">{spec.empty}</p>;
   }
 
-  const data = [...rows]
-    .sort((a, b) => a.year - b.year)
-    .map((row) => ({ year: row.year, value: spec.value(row) }));
+  const sorted = [...rows].sort((a, b) => a.year - b.year);
+  const inProgressIndex = sorted.findIndex((row) => row.year === currentYear);
+  const data = sorted.map((row, index) => {
+    const value = spec.value(row);
+    return {
+      year: row.year,
+      value,
+      // Solid through finished years; dashed for the one step into this year.
+      done: index === inProgressIndex ? null : value,
+      partial: inProgressIndex > 0 && (index === inProgressIndex || index === inProgressIndex - 1) ? value : null,
+    };
+  });
   const axis = niceAxis(data.map((row) => row.value));
+  const dot = { r: 3, fill: 'var(--color-foreground)', stroke: 'var(--color-card)', strokeWidth: 2 };
 
   return (
     <ResponsiveContainer width="100%" height={300}>
-      <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 4 }} barCategoryGap="20%">
+      <ComposedChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 4 }} barCategoryGap="20%">
         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--color-border)" />
         <XAxis
           dataKey="year"
@@ -107,7 +124,36 @@ export function PerYearChart({
             />
           ))}
         </Bar>
-      </BarChart>
+        <Line
+          dataKey="done"
+          type="linear"
+          stroke="var(--color-foreground)"
+          strokeOpacity={0.6}
+          strokeWidth={2}
+          dot={dot}
+          activeDot={false}
+          tooltipType="none"
+          isAnimationActive={false}
+        />
+        <Line
+          dataKey="partial"
+          type="linear"
+          stroke="var(--color-foreground)"
+          strokeOpacity={0.6}
+          strokeWidth={2}
+          strokeDasharray="4 4"
+          dot={(props: { cx?: number; cy?: number; index?: number }) =>
+            props.index === inProgressIndex && props.cx !== undefined && props.cy !== undefined ? (
+              <circle key="in-progress" cx={props.cx} cy={props.cy} {...dot} fillOpacity={0.6} />
+            ) : (
+              <g key={`none-${String(props.index)}`} />
+            )
+          }
+          activeDot={false}
+          tooltipType="none"
+          isAnimationActive={false}
+        />
+      </ComposedChart>
     </ResponsiveContainer>
   );
 }

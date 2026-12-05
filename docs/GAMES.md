@@ -610,11 +610,15 @@ request. Top to bottom:
   - They were line charts until 2026-12-04. Each point is a year's TOTAL, and a line between two
     totals draws a ramp through months nobody measured.
   - The year in progress is drawn faded.
+  - A line runs across the bar tops in the text colour, so the direction reads at a glance. Its last
+    step, into the year in progress, is dashed for the same reason the bar is faded.
   - The y-axis climbs in round steps (`niceAxis`).
 - **Year by year**: every number in it is a button (2026-12-04). It opens the games behind that cell,
   each with what it added to the cell.
   - A split game shows its share ("120.4h · of 260.1h total"), and DLC appears as its own line.
   - Clicking a game closes the dialog and opens the game panel.
+  - Started, Played and Achievements are fixed and narrow. Hours takes the spare width and draws a
+    bar per row scaled to the biggest row; the bar sits beside the number and never replaces it.
   - The list comes from `buildYearCell` (`src/server/games/year-cells.ts`). It builds per-game
     contributions from exactly the inputs the table sums. `tests/unit/games-year-cells.test.ts`
     asserts that every cell's list adds up to the table's own figure, the Total row included.
