@@ -140,14 +140,19 @@ export const GameCard = memo(function GameCard({
       onClick={() => onOpen(game)}
       aria-pressed={selected}
       className={cn(
-        'goty-sized group relative aspect-3/4 w-full rounded-md text-left focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none',
+        'goty-sized goty-slim group relative aspect-3/4 w-full rounded-md text-left focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none',
         selected && 'ring-ring ring-2 ring-offset-2 ring-offset-background',
         // While draggable, a touch must be able to start a press-and-hold
         // without the browser claiming it for a scroll gesture first.
         drag && 'touch-manipulation',
       )}
     >
-      <FoilCard tone={game.platinum ? 'platinum' : wishlisted ? 'wishlist' : null}>
+      <FoilCard
+        tone={game.platinum ? 'platinum' : wishlisted ? 'wishlist' : null}
+        // A winner's thin gold frame needs a little more corner than the
+        // neighbouring covers for its inner corners to round (`.goty-frame`).
+        {...(gotyYear === null ? {} : { radiusClassName: 'rounded-lg' })}
+      >
         <span className="bg-muted absolute inset-0 block">
           {game.coverUrl === null ? (
             // A letter tile rather than a lone floating icon — the game's own
@@ -190,7 +195,7 @@ export const GameCard = memo(function GameCard({
         {collectionLabel === null ? null : (
           <span
             aria-hidden
-            className={cn('absolute z-20 rounded-md bg-black/75 px-1.5 py-0.5 text-[0.6875rem] font-medium tracking-wide text-white uppercase', gotyYear === null ? 'top-2 left-2' : 'top-4 left-4')}
+            className={cn('absolute z-20 rounded-md bg-black/75 px-1.5 py-0.5 text-[0.6875rem] font-medium tracking-wide text-white uppercase', gotyYear === null ? 'top-2 left-2' : 'top-3 left-3')}
           >
             {collectionLabel}
           </span>
@@ -210,7 +215,7 @@ export const GameCard = memo(function GameCard({
         {game.platinum ? (
           <span
             aria-hidden
-            className={cn('absolute z-20 text-slate-100 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]', gotyYear === null ? 'right-2 bottom-2' : 'right-4 bottom-4')}
+            className={cn('absolute z-20 text-slate-100 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]', gotyYear === null ? 'right-2 bottom-2' : 'right-3 bottom-3')}
           >
             <Trophy className="size-5" fill="currentColor" strokeWidth={1.5} />
           </span>

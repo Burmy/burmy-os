@@ -675,12 +675,19 @@ The owner's pick of one game per year (2026-12-04), on its own tab: `/games/goty
   (2026-12-04):
   - It is the cover art on the library's `FoilCard` with the same tilt and glare. A GOLD foil tone
     (`data-foil='goty'`) appears on hover only. At rest, its scanlines read as stripes over the art.
-  - It has a 7px bevelled gold frame: `.goty-frame` is a masked gradient ring, and `.goty-bevel`
-    adds the light/dark edges and the dark line where the frame meets the art.
-  - A gold "GOTY 2025" plaque is set into the frame's bottom edge (`.goty-plaque`), with engraved
-    dark text. The year in progress is not marked.
-  - All three are `GotyFrame`. The frame and plaque shrink on a card narrower than 260px, using a
-    container query on the card itself (`.goty-sized`).
+  - It has a bevelled gold frame. `.goty-frame` is a gradient ring masked to the border band, and
+    `.goty-bevel` adds the light/dark edges and the dark line where the frame meets the art.
+  - The mask keeps the PADDING box, so the ring's inner corners round off instead of meeting the art
+    square. The inner radius is the card's radius minus the frame width, which is why these cards
+    use a larger, card-relative radius than the library's `rounded-md` (`FoilCard`'s
+    `radiusClassName`).
+  - A gold "GOTY 2025" plaque is set into the frame's bottom edge (`.goty-plaque`). Its dark
+    lettering sits on a plate kept light top to bottom so it stays legible. The year in progress is
+    not marked.
+  - All three are `GotyFrame`.
+  - Frame width, plaque size and corner radius scale with the card itself, in `cqi` against
+    `.goty-sized`, rather than fixed pixels. The same card is about 170px wide on a phone and about
+    640px on the wall.
   - The plaque is the only text. The title lives in the accessible name and the `title` tooltip.
 - **Bigger than library covers.** The wall always has ONE COLUMN FEWER than the library at the same
   container width, with a minimum of two.
@@ -696,9 +703,9 @@ The owner's pick of one game per year (2026-12-04), on its own tab: `/games/goty
     picker.
   - The panel's own data only carries `{ year, stale }`. The stale check's three reads run only
     for a game that IS a winner.
-- **The library cover** of a winner wears the same frame AND plaque (owner's choice). This is the
-  library card's fourth text exception. It combines with platinum's foil, and the corner marks step
-  inside the frame.
+- **The library cover** of a winner wears the same plaque and a THINNER frame (`.goty-slim`, 3–4px),
+  on the owner's request. This is the library card's fourth text exception. It combines with
+  platinum's foil, and the corner marks step inside the frame.
 - **Code.** The domain logic is in `src/server/games/goty.ts`, the DAL in
   `src/server/db/games/goty.ts` and the actions in `src/features/games/goty-actions.ts`.
 

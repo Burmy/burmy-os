@@ -379,11 +379,20 @@ button:not(:disabled) {
  *                      --background-x/y, mix-blend-mode: color-dodge. Only
  *                      mounted for platinum/wishlist.
  *
- * The parallax the owner asked for comes from the two layers reading DIFFERENT
- * variables at different multipliers: the glare sits exactly under the cursor
- * while the shine's background-position moves ~2.6x further, so the foil slides
- * against the glare instead of with it. Feeding both from --pointer-x/y would
- * flatten it into a plain moving highlight — that mismatch IS the effect.
+ * The parallax the owner asked for comes from the two layers moving at
+ * DIFFERENT rates: the glare sits exactly under the cursor, while the shine is
+ * a background several times the card's size (380% / 260%) whose position runs
+ * the opposite way, so it slides ~2.8x the card's width against the glare.
+ * Feeding both the same motion would flatten it into a plain moving highlight;
+ * that mismatch IS the effect.
+ *
+ * THE SHINE'S POSITION MUST STAY WITHIN 0–100% (2026-12-04). It was once
+ * `(50% - x) * 2.6 + 50%` (3.5 vertically), which ran to −80%…180% (−125%…225%)
+ * at the card's edges. Outside 0–100% the background tile's own EDGE slides
+ * into view, and an angled repeating gradient does not tile seamlessly, so at
+ * certain tilts every foil showed a hard cross of seams through the art (owner:
+ * "getting these lines on certain angles"). `100% - x` keeps the same
+ * direction and still travels ~2.8 card widths, with the edge never visible.
  *
  * MUST stay inside `@layer components`: unlayered CSS beats layered CSS
  * regardless of specificity, so an unlayered rule here would win against every
@@ -484,7 +493,7 @@ button:not(:disabled) {
         hsl(0 0% 42%) 2px
       );
     background-position:
-      calc(((50% - var(--background-x)) * 2.6) + 50%) calc(((50% - var(--background-y)) * 3.5) + 50%),
+      calc(100% - var(--background-x)) calc(100% - var(--background-y)),
       center center;
     mix-blend-mode: color-dodge;
     /* Tuned against real box art, not in the abstract. The first pass was
@@ -522,7 +531,7 @@ button:not(:disabled) {
       transparent 75%
     );
     background-size: 260% 260%;
-    background-position: calc(((50% - var(--background-x)) * 1.8) + 50%) calc(((50% - var(--background-y)) * 1.8) + 50%);
+    background-position: calc(100% - var(--background-x)) calc(100% - var(--background-y));
     mix-blend-mode: soft-light;
     filter: saturate(0) brightness(1.15);
     opacity: calc(0.22 + (var(--card-opacity) * 0.78));
@@ -555,7 +564,7 @@ button:not(:disabled) {
         hsl(0 0% 40%) 2px
       );
     background-position:
-      calc(((50% - var(--background-x)) * 2.6) + 50%) calc(((50% - var(--background-y)) * 3.5) + 50%),
+      calc(100% - var(--background-x)) calc(100% - var(--background-y)),
       center center;
     mix-blend-mode: color-dodge;
     filter: brightness(0.8) contrast(1.6) saturate(1.1);
@@ -564,46 +573,69 @@ button:not(:disabled) {
 
   /* ── The Game of the Year frame and plaque ─────────────────────────────────
      Worn by the card on /games/goty AND by the winner's library cover (owner,
-     2026-12-04 — a second pass, after a 2px hairline read as "too thin").
-     Three layers, all inside the FoilCard rotator so they tilt with the art:
+     2026-12-04, third pass). Three layers, all inside the FoilCard rotator so
+     they tilt with the art:
 
-       .goty-frame   a 7px ring of brushed gold. A gradient RING, not a border:
-                     `border-image` ignores `border-radius`, so the gradient is
-                     painted over the box and masked to the band (content-box
-                     XOR border-box).
-       .goty-bevel   the same 7px as a translucent border — light on the top
-                     and left, dark on the bottom and right — which is what
-                     makes the ring read as raised metal instead of a flat
-                     stroke. Its inset shadow is the fine dark line where the
-                     frame meets the art.
+       .goty-frame   a ring of brushed gold, painted as a gradient over the
+                     border box and masked down to the border band. The mask
+                     keeps PADDING-box, not content-box: the padding box's
+                     corners follow the inner border radius, so the ring's
+                     inner corners round off instead of meeting the art square
+                     (the owner's "fix the inner corners"). That inner radius
+                     is the outer radius minus the border width, which is why
+                     the cards these sit on use a larger corner radius.
+       .goty-bevel   the same width as a translucent border, light on the top
+                     and left, dark on the bottom and right, which makes the
+                     ring read as raised metal. Its inset shadow is the fine
+                     dark line where the frame meets the art, and it follows
+                     the same rounded inner edge.
        .goty-plaque  a gold plate set INTO the bottom edge of the frame:
-                     flush with the card's bottom, its top corners rounded,
-                     dark engraved capitals.
+                     flush with the card's bottom, top corners rounded, dark
+                     engraved capitals.
+
+     EVERYTHING SCALES WITH THE CARD (cqi, against `.goty-sized`, the card
+     itself), rather than fixed pixels plus a breakpoint: the same card is
+     ~170px on a phone, ~400px in the library and ~640px on the wall. A fixed
+     13px plaque was unreadable on the big card and covered the art on the
+     small one. `.goty-slim` is the library's thinner frame.
 
      Colours are fixed, not themed: this is a printed, metal object and looks
      the same in light and dark mode. */
+  .goty-sized {
+    container-type: inline-size;
+  }
+
+  .goty-frame,
+  .goty-bevel {
+    --goty-edge: clamp(4px, 1.5cqi, 9px);
+  }
+
+  .goty-slim .goty-frame,
+  .goty-slim .goty-bevel {
+    --goty-edge: clamp(3px, 0.9cqi, 4px);
+  }
+
   .goty-frame {
     position: absolute;
     inset: 0;
     z-index: 13;
-    /* 7px, not the 5px first agreed: on a 400px-plus card 5px still read as a
-       hairline, which is the exact complaint this pass answers. */
-    padding: 7px;
+    border: var(--goty-edge) solid transparent;
     border-radius: inherit;
     pointer-events: none;
     background: linear-gradient(
-      135deg,
-      hsl(46 85% 82%) 0%,
-      hsl(43 70% 58%) 18%,
-      hsl(38 62% 42%) 38%,
-      hsl(46 80% 72%) 52%,
-      hsl(36 66% 38%) 70%,
-      hsl(42 68% 56%) 86%,
-      hsl(47 85% 80%) 100%
-    );
+        135deg,
+        hsl(46 85% 82%) 0%,
+        hsl(43 70% 58%) 18%,
+        hsl(38 62% 42%) 38%,
+        hsl(46 80% 72%) 52%,
+        hsl(36 66% 38%) 70%,
+        hsl(42 68% 56%) 86%,
+        hsl(47 85% 80%) 100%
+      )
+      border-box;
     mask:
-      linear-gradient(#000 0 0) content-box exclude,
-      linear-gradient(#000 0 0);
+      linear-gradient(#000 0 0) padding-box exclude,
+      linear-gradient(#000 0 0) border-box;
     transform: translateZ(1px);
   }
 
@@ -611,7 +643,7 @@ button:not(:disabled) {
     position: absolute;
     inset: 0;
     z-index: 14;
-    border: 7px solid;
+    border: var(--goty-edge) solid;
     border-color: hsl(0 0% 100% / 0.4) hsl(0 0% 0% / 0.22) hsl(0 0% 0% / 0.4) hsl(0 0% 100% / 0.24);
     border-radius: inherit;
     box-shadow: inset 0 0 0 1px hsl(30 40% 8% / 0.75);
@@ -627,66 +659,42 @@ button:not(:disabled) {
     display: flex;
     align-items: center;
     justify-content: center;
-    height: 34px;
-    padding: 0 22px;
-    border-radius: 7px 7px 0 0;
+    height: clamp(24px, 8cqi, 46px);
+    padding: 0 clamp(12px, 5cqi, 30px);
+    border-radius: clamp(5px, 1.6cqi, 9px) clamp(5px, 1.6cqi, 9px) 0 0;
+    /* Lighter than the frame, top to bottom, so the dark lettering keeps its
+       contrast across the whole plate. The first pass ran down to a mid-brown
+       behind the text and the owner could "barely see" it. */
     background: linear-gradient(
       180deg,
-      hsl(48 90% 86%) 0%,
-      hsl(44 74% 62%) 34%,
-      hsl(39 62% 46%) 64%,
-      hsl(43 70% 58%) 100%
+      hsl(50 95% 90%) 0%,
+      hsl(46 85% 72%) 40%,
+      hsl(42 75% 60%) 100%
     );
     box-shadow:
-      inset 0 1px 0 hsl(0 0% 100% / 0.6),
-      inset 1px 0 0 hsl(0 0% 100% / 0.25),
+      inset 0 1px 0 hsl(0 0% 100% / 0.7),
+      inset 1px 0 0 hsl(0 0% 100% / 0.3),
       inset -1px 0 0 hsl(0 0% 0% / 0.2),
       0 -1px 0 hsl(30 40% 8% / 0.55),
-      0 -4px 10px hsl(0 0% 0% / 0.35);
-    color: hsl(33 70% 13%);
+      0 -4px 12px hsl(0 0% 0% / 0.4);
+    color: hsl(30 80% 9%);
     font-family: var(--font-display);
-    font-size: 13px;
+    font-size: clamp(10px, 3.4cqi, 19px);
     font-weight: 700;
     line-height: 1;
-    letter-spacing: 0.18em;
+    letter-spacing: 0.16em;
     text-transform: uppercase;
     white-space: nowrap;
     /* Engraved: a light edge under each stroke, as if cut into the metal. */
-    text-shadow: 0 1px 0 hsl(48 100% 90% / 0.7);
+    text-shadow: 0 1px 0 hsl(50 100% 92% / 0.8);
     pointer-events: none;
     transform: translateX(-50%) translateZ(1px);
   }
 
   /* Letter-spacing adds its gap AFTER the last letter too, which pushed the
-     text visibly off-centre on the plate — cancelled on the text itself. */
+     text visibly off-centre on the plate, so it is cancelled on the text. */
   .goty-plaque > span {
-    margin-right: -0.18em;
-  }
-
-  /* A narrow card (a phone's two-column grid, ~170px) gets a lighter frame and
-     a smaller plate — at full size the plaque covered a tenth of the art.
-     Measured on the CARD (`.goty-sized` is a size container), not the
-     viewport, because the same card is narrow in a phone and in a crowded
-     library grid alike. */
-  .goty-sized {
-    container-type: inline-size;
-  }
-
-  @container (max-width: 260px) {
-    .goty-frame {
-      padding: 4px;
-    }
-
-    .goty-bevel {
-      border-width: 4px;
-    }
-
-    .goty-plaque {
-      height: 24px;
-      padding: 0 12px;
-      border-radius: 5px 5px 0 0;
-      font-size: 10px;
-    }
+    margin-right: -0.16em;
   }
 
   /* The empty year's plaque: the same plate, unpolished — muted and outlined,

@@ -46,11 +46,18 @@ export type FoilTone = 'platinum' | 'wishlist' | 'goty' | null;
 export function FoilCard({
   tone,
   className,
+  radiusClassName = 'rounded-md',
   children,
 }: {
   /** `null` for an ordinary game — it still tilts and glares, it just has no foil layer. */
   readonly tone: FoilTone;
   readonly className?: string;
+  /**
+   * The card's corner radius. A Game of the Year card takes a larger one: its
+   * gold frame's INNER corners round to this radius minus the frame width, so
+   * at `rounded-md` they would meet the art square.
+   */
+  readonly radiusClassName?: string;
   readonly children: React.ReactNode;
 }): React.ReactElement {
   const rootRef = useRef<HTMLSpanElement>(null);
@@ -117,7 +124,7 @@ export function FoilCard({
       onPointerMove={track}
       onPointerLeave={release}
     >
-      <span ref={rotatorRef} className="foil-card__rotator relative block overflow-hidden rounded-md">
+      <span ref={rotatorRef} className={cn('foil-card__rotator relative block overflow-hidden', radiusClassName)}>
         {children}
         <span aria-hidden className="foil-card__glare" />
         {tone === null ? null : <span aria-hidden className="foil-card__shine" />}
