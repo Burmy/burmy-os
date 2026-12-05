@@ -74,6 +74,22 @@ export class InvalidCollectionError extends Error {
 }
 
 /** Two DLCs of the same name on one game — the `(game_id, lower(name))` index. */
+/**
+ * The game is already Game of the Year for another year — a game wins at most
+ * one (owner, 2026-12-04). Raised from the `game_of_the_year_owner_game_idx`
+ * unique violation, after a lookup names the year it won.
+ */
+export class GameAlreadyGotyError extends Error {
+  constructor(readonly wonYear: number | null) {
+    super(
+      wonYear === null
+        ? 'That game is already Game of the Year for another year.'
+        : `That game is already your Game of the Year for ${String(wonYear)}.`,
+    );
+    this.name = 'GameAlreadyGotyError';
+  }
+}
+
 export class DuplicateDlcError extends Error {
   constructor(readonly duplicateName: string) {
     super(`"${duplicateName}" is already recorded on this game`);

@@ -1524,6 +1524,18 @@ The page now reads in this order:
 The table's Total now includes the Unattributed line. The app has a tab icon: `src/app/icon.svg`, plus
 `apple-icon.png` for iPhone. No migration. See `docs/GAMES.md`, "Computed aggregates".
 
+## Game of the Year (2026-12-04)
+
+There is a new Games tab, `/games/goty`, with one card per year played.
+- The owner picks one winner per year from that year's Played list, and a game can win only once.
+- A pick that later stops qualifying is kept and flagged, never dropped.
+- Winners are marked in the game panel and with a "GOTY {year}" pill on the library cover.
+
+The Breakdown charts now give each bar its own colour, fixed per key. Ratings use a gold ramp.
+
+**Migration `0025`** creates `game_of_the_year`. It must be applied to production before this
+deploy's pages can load it. See `docs/GAMES.md`, "Game of the Year".
+
 ## ▶ RESUME HERE
 
 **State as of 2026-10-18:** `feat/games-simplify` carries the Games simplification above, pushed and

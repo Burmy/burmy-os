@@ -1099,6 +1099,38 @@ export const gameDlc = pgTable(
   ],
 );
 
+/**
+ * The owner's Game of the Year — one pick per year (2026-12-04).
+ *
+ * A CHOICE, not a statistic: nothing derives it and nothing sums it. Which
+ * games MAY win a year is derived (the year table's Played list — see
+ * `src/server/games/goty.ts`), but that is checked when a pick is made, not
+ * enforced here, because a pick that later stops qualifying (the owner edits
+ * the game's year split) is KEPT and flagged rather than silently dropped.
+ *
+ * Two unique indexes, two rules: one winner per year, and a game wins at most
+ * one year (owner's choice: "once only"). Deleting the game deletes its pick.
+ */
+export const gameOfTheYear = pgTable(
+  'game_of_the_year',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    year: smallint('year').notNull(),
+    gameId: uuid('game_id')
+      .notNull()
+      .references(() => games.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('game_of_the_year_owner_year_idx').on(t.ownerId, t.year),
+    uniqueIndex('game_of_the_year_owner_game_idx').on(t.ownerId, t.gameId),
+  ],
+);
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Anime
 // ─────────────────────────────────────────────────────────────────────────────

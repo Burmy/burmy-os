@@ -79,6 +79,7 @@ import { formatReleaseCountdown } from '@/server/games/release-date';
 export const GameCard = memo(function GameCard({
   game,
   memberCount = 0,
+  gotyYear = null,
   selected = false,
   onOpen,
   drag,
@@ -86,6 +87,13 @@ export const GameCard = memo(function GameCard({
   readonly game: Game;
   /** How many titles this row wraps. Non-zero exactly when it is a collection. */
   readonly memberCount?: number;
+  /**
+   * The year this game is the owner's Game of the Year (2026-12-04). Marked
+   * with a pill in the top-RIGHT corner — the third pill exception, same
+   * style as the countdown and the collection count. Not a trophy glyph:
+   * the trophy already means platinum on this card.
+   */
+  readonly gotyYear?: number | null;
   /**
    * This card's game is the one open in the side panel. A ring on the card
    * is the only chrome this earns: with the panel beside the grid, the owner
@@ -124,7 +132,7 @@ export const GameCard = memo(function GameCard({
       // description of a grid item.
       // `played` is the invisible default and is never spoken either — only
       // a wishlisted card names its status.
-      aria-label={`${game.title}${wishlisted ? ' — Wanted' : ''}${game.platinum ? ' — Platinum' : ''}${collectionLabel === null ? '' : ` — collection of ${collectionLabel}`}`}
+      aria-label={`${game.title}${wishlisted ? ' — Wanted' : ''}${game.platinum ? ' — Platinum' : ''}${collectionLabel === null ? '' : ` — collection of ${collectionLabel}`}${gotyYear === null ? '' : ` — Game of the Year ${String(gotyYear)}`}`}
       title={game.title}
       onClick={() => onOpen(game)}
       aria-pressed={selected}
@@ -182,6 +190,17 @@ export const GameCard = memo(function GameCard({
             className="absolute top-2 left-2 z-20 rounded-md bg-black/75 px-1.5 py-0.5 text-[0.6875rem] font-medium tracking-wide text-white uppercase"
           >
             {collectionLabel}
+          </span>
+        )}
+
+        {/* Top-right, so it never meets the countdown or the collection count
+            (top-left) or the platinum/wishlist mark (bottom-right). */}
+        {gotyYear === null ? null : (
+          <span
+            aria-hidden
+            className="absolute top-2 right-2 z-20 rounded-md bg-black/75 px-1.5 py-0.5 text-[0.6875rem] font-medium tracking-wide text-white uppercase"
+          >
+            GOTY {gotyYear}
           </span>
         )}
 

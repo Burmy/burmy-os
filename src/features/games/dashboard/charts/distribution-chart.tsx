@@ -1,6 +1,6 @@
 'use client';
 
-import { Bar, BarChart, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
 import { TOOLTIP_STYLES } from '@/components/ui/chart-utils';
 import { type DistributionSlice, capDistributionSlices } from '@/server/games/stats';
@@ -30,11 +30,12 @@ export function formatDistributionValue(unit: DistributionUnit, value: number): 
  * Horizontal bars, not a donut — a donut degrades badly past ~6 slices, and
  * genre counts routinely exceed that.
  *
- * ONE colour per chart (2026-12-04). The bars used to take a palette colour by
- * RANK, so with the Games · Hours switch "PS5" would have changed colour the
- * moment it changed place. These are one measure across categories — the
- * label names each bar, the length is the data — so a single hue is the
- * honest encoding, and each bar carries its value at its end.
+ * A colour PER BAR, fixed to the bar's KEY (owner, 2026-12-04: "make these
+ * diff colors"). The caller passes `colorOf`, built once from both the Games
+ * and the Hours sets, so "PS5" keeps its colour when the switch reorders it —
+ * the bars once took a palette colour by RANK, which would repaint a bar the
+ * moment it moved. Without `colorOf` every bar takes `color`. Each bar
+ * carries its value at its end either way.
  *
  * Caps at `MAX_CHART_SLICES` regardless of what the caller passes in. Genre
  * is capped a second time already, at the source in `buildGenreDistribution`
@@ -48,11 +49,14 @@ export function DistributionChart({
   emptyMessage,
   unit = 'games',
   color = 'var(--color-chart-cat-1)',
+  colorOf,
 }: {
   readonly slices: readonly DistributionSlice[];
   readonly emptyMessage: string;
   readonly unit?: DistributionUnit;
   readonly color?: string;
+  /** A bar's colour from its slice key — stable across the Games · Hours switch. */
+  readonly colorOf?: (key: string) => string;
 }): React.ReactElement {
   if (slices.length === 0) {
     return <p className="text-muted-foreground py-12 text-center text-sm">{emptyMessage}</p>;
@@ -85,6 +89,9 @@ export function DistributionChart({
           {...TOOLTIP_STYLES}
         />
         <Bar dataKey="count" fill={color} radius={[0, 4, 4, 0]} maxBarSize={22}>
+          {colorOf === undefined
+            ? null
+            : capped.map((slice) => <Cell key={slice.key} fill={colorOf(slice.key)} />)}
           <LabelList
             dataKey="count"
             position="right"

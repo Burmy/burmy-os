@@ -1,7 +1,8 @@
 'use client';
 
 import Image from 'next/image';
-import { ChevronRight, Gamepad2, Plus, Trash2, Trophy, X } from 'lucide-react';
+import Link from 'next/link';
+import { Award, ChevronRight, Gamepad2, Plus, Trash2, Trophy, X } from 'lucide-react';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { useEffect, useState, useTransition } from 'react';
 
@@ -248,6 +249,15 @@ export function GamePanel({
               )}
               {game === null ? null : (
                 <MetaLine game={game} memberCount={current?.members.length ?? 0} />
+              )}
+              {current === null || current.gotyYear === null ? null : (
+                <Link
+                  href="/games/goty"
+                  className="text-muted-foreground hover:text-foreground mt-1.5 inline-flex items-center gap-1 text-sm transition-colors"
+                >
+                  <Award className="size-3.5" aria-hidden />
+                  Game of the Year {current.gotyYear}
+                </Link>
               )}
               {game !== null && game.status === 'wanted' ? (
                 <button

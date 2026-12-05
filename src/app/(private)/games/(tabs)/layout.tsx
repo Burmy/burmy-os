@@ -3,7 +3,7 @@ import { SubNav } from '@/features/shell/nav';
 import { requireOwner } from '@/server/auth/owner';
 
 /**
- * Library / Upcoming / Stats — the Games screens that share a persistent tab bar.
+ * Library / Upcoming / Stats / Game of the Year — the Games screens that share a persistent tab bar.
  *
  * `requireOwner()` here is defense-in-depth alongside the page-level calls each
  * page makes itself. A layout guard alone would not protect a page's Server
@@ -21,6 +21,7 @@ export default async function GamesTabsLayout({
     { href: '/games/library', label: 'Library' },
     { href: '/games/upcoming', label: 'Upcoming' },
     { href: '/games/stats', label: 'Stats' },
+    { href: '/games/goty', label: 'Game of the Year' },
   ];
 
   return (

@@ -60,7 +60,16 @@ const STATUS_CHIP_STATUSES = ['wanted'] as const satisfies readonly GameStatus[]
  * data already loaded, and round-tripping to the server to hide a card would
  * be latency for nothing.
  */
-export function LibraryView({ games }: { readonly games: readonly Game[] }): React.ReactElement {
+const NO_GOTY: Readonly<Record<string, number>> = {};
+
+export function LibraryView({
+  games,
+  gotyYears = NO_GOTY,
+}: {
+  readonly games: readonly Game[];
+  /** Game id → the year it is the owner's Game of the Year. Marks the cover in the gallery. */
+  readonly gotyYears?: Readonly<Record<string, number>>;
+}): React.ReactElement {
   // Opening a game is instant now — it shows the side panel beside the grid
   // rather than navigating to a page — so the clicked card needs no spinner,
   // only a ring saying which one is open. See `game-panel.tsx`.
@@ -482,6 +491,7 @@ export function LibraryView({ games }: { readonly games: readonly Game[] }): Rea
       ) : view === 'gallery' ? (
         <GameGrid
           groups={groups}
+          gotyYears={gotyYears}
           activeId={activeId}
           onOpen={open}
           {...(sortable ? { onReorder: reorder } : {})}

@@ -1,6 +1,6 @@
 'use client';
 
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
 import { TOOLTIP_STYLES } from '@/components/ui/chart-utils';
 import type { DistributionSlice } from '@/server/games/stats';
@@ -13,7 +13,12 @@ import { type DistributionUnit, formatDistributionValue } from './distribution-c
  * ordinal scale: a library with 3★ and 5★ games but no 4★ must still show 4★
  * as a real zero. `buildBreakdowns` builds the five buckets in order, zeros
  * included; this only draws them.
+ *
+ * One hue, pale at 1★ to full strength at 5★ (2026-12-04): a rating is an
+ * ORDERED scale, so its colour is a ramp, not five unrelated hues.
  */
+const RAMP = [0.4, 0.55, 0.7, 0.85, 1] as const;
+
 export function RatingDistributionChart({
   buckets,
   unit = 'games',
@@ -48,7 +53,11 @@ export function RatingDistributionChart({
           formatter={(value) => [formatDistributionValue(unit, Number(value)), unit === 'hours' ? 'Hours' : 'Games']}
           {...TOOLTIP_STYLES}
         />
-        <Bar dataKey="count" fill={color} radius={[4, 4, 0, 0]} maxBarSize={40} />
+        <Bar dataKey="count" fill={color} radius={[4, 4, 0, 0]} maxBarSize={40}>
+          {buckets.map((bucket, index) => (
+            <Cell key={bucket.key} fill={color} fillOpacity={RAMP[index] ?? 1} />
+          ))}
+        </Bar>
       </BarChart>
     </ResponsiveContainer>
   );

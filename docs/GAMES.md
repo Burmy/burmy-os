@@ -634,14 +634,49 @@ request. Top to bottom:
     purchase.
   - Hours are base + DLC over every row that carries hours. A title inside a set takes the set's
     ownership.
-  - Each chart uses one colour and labels its bars. The palette-by-rank colouring would have repainted
-    a bar whenever the switch reordered it.
+  - Every bar has its own colour, fixed to its KEY rather than its rank (owner, 2026-12-04).
+    `keyColors` in `breakdown-section.tsx` assigns colours once from both sets, Games order first.
+    This is why switching the measure never repaints a bar.
+  - Grey (`chart-cat-6`) is reserved for "Other".
+  - Ratings use a single gold hue, pale at 1★ and full strength at 5★, because a rating is an ordered
+    scale.
 - **The four leaderboards and four fact tiles**: most played, highest rated, most trophies, best
   value; then most-played developer, best year, most-played genre and priciest game.
 
 Nothing on that page reads a stored total anywhere.
 
 ---
+
+## Game of the Year
+
+The owner's pick of one game per year (2026-12-04), on its own tab: `/games/goty`.
+
+- **Storage.** `game_of_the_year` holds `(owner_id, year, game_id)`. It has two unique indexes:
+  - one winner per year;
+  - one year per game. A game wins at most one year (owner: "once only").
+- **Deleting a game deletes its pick** through an FK cascade.
+- **Not a statistic.** The pick is a CHOICE, so storing it does not break the "never store a total"
+  rule.
+- **Which years get a card.** Every year with at least one game played, newest first. Also any year
+  that holds a pick but no longer has anything played, so that stale pick still has a card to be
+  flagged on. The current year is labelled "in progress".
+- **Who may win a year.** Exactly that year's Played list from the year table:
+  `buildYearCell(…, year, 'played')`, the same list the Stats drill-down shows.
+  - The picker sorts it by hours played THAT year (base split plus that year's DLC).
+  - A game that already won another year is greyed out.
+  - `setGameOfTheYearAction` re-checks eligibility on the server (`gotyRefusal`). A stale page or a
+    crafted call cannot crown a game with no hours in that year.
+- **Stale picks are kept.** If the owner edits a winner's year split so it no longer has hours in its
+  year, the pick stays. The card warns "No longer played in {year}" and offers Change. Nothing the
+  owner chose disappears without them seeing it.
+- **The card.** Cover, year, title, platform, hours that year and rating. The cover opens the game
+  panel, and the ⋯ menu offers Change game or Remove.
+- **Elsewhere.**
+  - The game panel shows "Game of the Year {year}", linking to the tab.
+  - The library cover carries a "GOTY {year}" pill in its top-RIGHT corner.
+  - It is a text pill, not a trophy glyph, because the trophy already means platinum on that card.
+- **Code.** The domain logic is in `src/server/games/goty.ts`, the DAL in
+  `src/server/db/games/goty.ts` and the actions in `src/features/games/goty-actions.ts`.
 
 ## Cover art — IGDB, and its soft-failure contract
 

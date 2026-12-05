@@ -32,11 +32,14 @@ import { useGridDrag } from './grid-drag';
  */
 export function GameGrid({
   groups,
+  gotyYears,
   activeId,
   onOpen,
   onReorder,
 }: {
   readonly groups: readonly CollectionGroup<Game>[];
+  /** Game id → the year it won Game of the Year. */
+  readonly gotyYears?: Readonly<Record<string, number>>;
   /** The game the side panel is showing, if any — its card gets a ring. */
   readonly activeId: string | null;
   readonly onOpen: (game: Game) => void;
@@ -86,6 +89,7 @@ export function GameGrid({
             <GameCard
               game={group.game}
               memberCount={group.members.length}
+              gotyYear={gotyYears?.[group.game.id] ?? null}
               selected={group.game.id === activeId}
               onOpen={onOpen}
               {...(sortable && itemProps[index] ? { drag: itemProps[index] } : {})}

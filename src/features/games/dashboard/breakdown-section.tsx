@@ -1,13 +1,42 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { SegmentedToggle } from '@/components/ui/segmented-toggle';
-import type { Breakdowns } from '@/server/games/stats';
+import type { Breakdowns, DistributionSlice } from '@/server/games/stats';
 import { DistributionChart } from './charts/distribution-chart';
 import { RatingDistributionChart } from './charts/rating-distribution-chart';
 
 type Measure = 'games' | 'hours';
+
+/**
+ * The categorical palette in its fixed order, minus the two greys (6 and 16):
+ * grey is kept for "Other", so a real platform or genre never looks like the
+ * leftovers bucket.
+ */
+const PALETTE = [1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15].map(
+  (n) => `var(--color-chart-cat-${String(n)})`,
+);
+const OTHER_KEY = '__other__';
+const OTHER_COLOR = 'var(--color-chart-cat-6)';
+
+/**
+ * A colour per KEY, assigned once from BOTH sets — the Games order first,
+ * then any key only the Hours set has — so switching the measure never
+ * repaints a bar. `offset` starts a chart further along the palette, so
+ * Platforms and Physical vs digital do not open on the same two colours.
+ */
+function keyColors(
+  games: readonly DistributionSlice[],
+  hours: readonly DistributionSlice[],
+  offset = 0,
+): (key: string) => string {
+  const keys = [...new Set([...games, ...hours].map((slice) => slice.key))].filter(
+    (key) => key !== OTHER_KEY,
+  );
+  const colors = new Map(keys.map((key, index) => [key, PALETTE[(index + offset) % PALETTE.length]!]));
+  return (key) => colors.get(key) ?? OTHER_COLOR;
+}
 
 /**
  * Platforms, ownership, genres and ratings — counted in games or in hours
@@ -25,7 +54,14 @@ export function BreakdownSection({
 }): React.ReactElement {
   const [measure, setMeasure] = useState<Measure>('games');
   const set = breakdowns[measure];
-  const color = measure === 'hours' ? 'var(--color-chart-cat-1)' : 'var(--color-chart-cat-2)';
+  const colors = useMemo(
+    () => ({
+      platforms: keyColors(breakdowns.games.platforms, breakdowns.hours.platforms),
+      ownership: keyColors(breakdowns.games.ownership, breakdowns.hours.ownership, 3),
+      genres: keyColors(breakdowns.games.genres, breakdowns.hours.genres),
+    }),
+    [breakdowns],
+  );
 
   return (
     <section className="rounded-md bg-card p-8">
@@ -53,7 +89,7 @@ export function BreakdownSection({
           <DistributionChart
             slices={set.platforms}
             unit={measure}
-            color={color}
+            colorOf={colors.platforms}
             emptyMessage="No platforms recorded yet."
           />
         </ChartBlock>
@@ -61,7 +97,7 @@ export function BreakdownSection({
           <DistributionChart
             slices={set.ownership}
             unit={measure}
-            color={color}
+            colorOf={colors.ownership}
             emptyMessage="No ownership recorded yet."
           />
         </ChartBlock>
@@ -69,12 +105,12 @@ export function BreakdownSection({
           <DistributionChart
             slices={set.genres}
             unit={measure}
-            color={color}
+            colorOf={colors.genres}
             emptyMessage="No genres yet — add cover art to fill these in."
           />
         </ChartBlock>
         <ChartBlock label="Ratings">
-          <RatingDistributionChart buckets={set.ratings} unit={measure} color={color} />
+          <RatingDistributionChart buckets={set.ratings} unit={measure} color="var(--color-chart-cat-10)" />
         </ChartBlock>
       </div>
     </section>

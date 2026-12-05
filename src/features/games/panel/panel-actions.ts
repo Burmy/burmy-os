@@ -12,6 +12,7 @@ import {
   listCollectionMembers,
   listCollectionOptions,
 } from '@/server/db/games/games';
+import { getGotyYearForGame } from '@/server/db/games/goty';
 import { PLATFORM_LABELS } from '@/server/games/taxonomy';
 
 /**
@@ -33,6 +34,8 @@ export interface GamePanelData {
     readonly title: string;
     readonly subtitle: string;
   }[];
+  /** The year this game is the owner's Game of the Year, or `null`. */
+  readonly gotyYear: number | null;
 }
 
 const idSchema = z.string().uuid();
@@ -61,10 +64,11 @@ export async function getGamePanelAction(id: string): Promise<GamePanelData | nu
   // unconditionally rather than branched on "is this a collection yet" —
   // each is a two/three-column read over ~190 rows, and a collection only
   // exists once the first game is filed in, so nothing can gate them.
-  const [members, collectionOptions, candidates] = await Promise.all([
+  const [members, collectionOptions, candidates, gotyYear] = await Promise.all([
     listCollectionMembers(owner.userId, game.id),
     listCollectionOptions(owner.userId, game.id),
     listCollectionCandidates(owner.userId, game.id),
+    getGotyYearForGame(owner.userId, game.id),
   ]);
 
   // Resolved from the options list already in hand rather than a fourth
@@ -85,5 +89,6 @@ export async function getGamePanelAction(id: string): Promise<GamePanelData | nu
       title: row.title,
       subtitle: PLATFORM_LABELS[row.platform],
     })),
+    gotyYear,
   };
 }
