@@ -602,12 +602,17 @@ button:not(:disabled) {
   .goty-sized {
     container-type: inline-size;
     --goty-edge: clamp(4px, 1.45cqi, 7px);
+    /* One radius for the card AND its art window (owner, 2026-12-04: "the
+       radius should be the same"). The window's own smaller radius read as a
+       mismatch against the card's corners. */
+    --goty-radius: clamp(8px, 2.2cqi, 12px);
     --goty-band: clamp(26px, 8.2cqi, 40px);
   }
 
   .goty-sized.goty-slim {
     --goty-edge: 4px;
     --goty-band: 28px;
+    --goty-radius: 8px;
   }
 
   .goty-face {
@@ -640,7 +645,7 @@ button:not(:disabled) {
     left: var(--goty-edge);
     display: block;
     overflow: hidden;
-    border-radius: clamp(3px, 0.9cqi, 5px);
+    border-radius: var(--goty-radius);
     box-shadow:
       0 0 0 1px hsl(35 50% 22% / 0.8),
       0 1px 0 1px hsl(52 100% 90% / 0.5);

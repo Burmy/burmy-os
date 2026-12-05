@@ -81,11 +81,11 @@ export function GotyWall({ years }: { readonly years: readonly GotyYear[] }): Re
 }
 
 /**
- * Scales with the card (cqi against `.goty-sized`): ~12px on the wall's big
- * cards, ~8px on a phone. Larger than the library's `rounded-md` so the gold
- * frame's inner corners stay rounded — see `.goty-frame` in globals.css.
+ * `--goty-radius` (globals.css): ~12px on the wall's big cards, ~8px on a
+ * phone, and the SAME radius the art window inside uses, so the card's
+ * corners and the window's corners match.
  */
-const CARD_RADIUS = 'rounded-[clamp(8px,2.2cqi,12px)]';
+const CARD_RADIUS = 'rounded-[var(--goty-radius)]';
 
 const CARD_BUTTON =
   'goty-sized relative block aspect-3/4 w-full rounded-[clamp(8px,2.2cqi,12px)] text-left focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none';

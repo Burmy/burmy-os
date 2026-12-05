@@ -681,8 +681,9 @@ The owner's pick of one game per year (2026-12-04), on its own tab: `/games/goty
     14px lettering was too thin and too small. 9px came next, and the owner settled on 7px.
   - **Library sizes** (`.goty-slim`). A fixed 4px edge and 28px band, with the year at 13px. At
     9px it could not be read.
-  - **Art window.** The cover sits in a window cut into it (`.goty-window`), which has its own radius,
-    so all four inner corners round. A dark cut line and a faint light lip make the window read as
+  - **Art window.** The cover sits in a window cut into it (`.goty-window`). The window uses the SAME
+    corner radius as the card (`--goty-radius`, at the owner's request), so all four inner corners
+    match the outer ones. A dark cut line and a faint light lip make the window read as
     recessed.
   - **Name band.** "GOTY 2025" is engraved in a band along the bottom (`.goty-band`), the way a
     trading card carries its name strip. The year in progress is not marked.
