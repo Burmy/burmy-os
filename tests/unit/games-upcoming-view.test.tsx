@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 const addToWishlistAction = vi.fn(async () => ({ ok: true as const }));
 const reconcileWishlistReleaseDatesAction = vi.fn(async () => ({ ok: true as const }));
@@ -113,6 +113,14 @@ describe('UpcomingView — month ordering', () => {
 
 describe('UpcomingView — release date on the card', () => {
   it('renders a month-precision release date for a dated card', () => {
+    // Pinned clock: the fixture's November 2026 date must still be UPCOMING.
+    // Unpinned, this test began failing on 1 Nov 2026 when the date passed
+    // and the card became "released".
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-15T12:00:00Z'));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     render(
       <UpcomingView
         {...baseProps({
