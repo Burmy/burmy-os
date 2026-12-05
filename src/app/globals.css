@@ -532,9 +532,11 @@ button:not(:disabled) {
      Different in KIND from both others (owner, 2026-12-04): platinum is a
      muted prism, wishlist a hueless frost, and the one card a year the owner
      crowns is gold. Same two-gradient parallax as platinum — the foil slides
-     against the glare — over a narrow band of gold hues only, so it reads as
-     metal catching light rather than as colour. Faintly visible at rest, like
-     the other two. */
+     against the glare — over a narrow band of gold hues only.
+
+     HOVER ONLY, unlike the other two (owner, revising the first pass): at rest
+     its fine scanline layer read as stripes over the art. The thick gold frame
+     already marks the card at rest, so the foil does not have to. */
   .foil-card[data-foil='goty'] .foil-card__shine {
     background-image:
       repeating-linear-gradient(
@@ -557,28 +559,47 @@ button:not(:disabled) {
       center center;
     mix-blend-mode: color-dodge;
     filter: brightness(0.8) contrast(1.6) saturate(1.1);
-    opacity: calc(0.25 + (var(--card-opacity) * 0.6));
+    opacity: calc(var(--card-opacity) * 0.8);
   }
 
-  /* The thin metallic gold edge a Game of the Year card wears — on its own
-     card and on the winner's library cover. A gradient RING, not a border:
-     `border-image` ignores `border-radius`, so the gradient is painted over
-     the whole box and masked down to a 2px band (content-box XOR border-box).
-     Inside the rotator, so it tilts with the card. */
+  /* ── The Game of the Year frame and plaque ─────────────────────────────────
+     Worn by the card on /games/goty AND by the winner's library cover (owner,
+     2026-12-04 — a second pass, after a 2px hairline read as "too thin").
+     Three layers, all inside the FoilCard rotator so they tilt with the art:
+
+       .goty-frame   a 7px ring of brushed gold. A gradient RING, not a border:
+                     `border-image` ignores `border-radius`, so the gradient is
+                     painted over the box and masked to the band (content-box
+                     XOR border-box).
+       .goty-bevel   the same 7px as a translucent border — light on the top
+                     and left, dark on the bottom and right — which is what
+                     makes the ring read as raised metal instead of a flat
+                     stroke. Its inset shadow is the fine dark line where the
+                     frame meets the art.
+       .goty-plaque  a gold plate set INTO the bottom edge of the frame:
+                     flush with the card's bottom, its top corners rounded,
+                     dark engraved capitals.
+
+     Colours are fixed, not themed: this is a printed, metal object and looks
+     the same in light and dark mode. */
   .goty-frame {
     position: absolute;
     inset: 0;
     z-index: 13;
-    padding: 2px;
+    /* 7px, not the 5px first agreed: on a 400px-plus card 5px still read as a
+       hairline, which is the exact complaint this pass answers. */
+    padding: 7px;
     border-radius: inherit;
     pointer-events: none;
     background: linear-gradient(
       135deg,
-      hsl(46 80% 80%),
-      hsl(42 70% 48%) 30%,
-      hsl(48 95% 84%) 50%,
-      hsl(36 70% 38%) 72%,
-      hsl(45 80% 70%)
+      hsl(46 85% 82%) 0%,
+      hsl(43 70% 58%) 18%,
+      hsl(38 62% 42%) 38%,
+      hsl(46 80% 72%) 52%,
+      hsl(36 66% 38%) 70%,
+      hsl(42 68% 56%) 86%,
+      hsl(47 85% 80%) 100%
     );
     mask:
       linear-gradient(#000 0 0) content-box exclude,
@@ -586,33 +607,98 @@ button:not(:disabled) {
     transform: translateZ(1px);
   }
 
-  /* The face-down card back an empty year shows: a dark card with a fine
-     diagonal weave, the way a trading card's back is patterned rather than
-     blank. Colours are fixed, not themed — a card back is a printed object
-     and looks the same in light and dark mode. */
-  .goty-back {
-    background-color: hsl(240 6% 10%);
-    background-image:
-      radial-gradient(circle at 50% 42%, hsl(42 60% 45% / 0.22), transparent 60%),
-      repeating-linear-gradient(45deg, hsl(0 0% 100% / 0.035) 0 2px, transparent 2px 9px),
-      repeating-linear-gradient(-45deg, hsl(0 0% 100% / 0.035) 0 2px, transparent 2px 9px);
+  .goty-bevel {
+    position: absolute;
+    inset: 0;
+    z-index: 14;
+    border: 7px solid;
+    border-color: hsl(0 0% 100% / 0.4) hsl(0 0% 0% / 0.22) hsl(0 0% 0% / 0.4) hsl(0 0% 100% / 0.24);
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px hsl(30 40% 8% / 0.75);
+    pointer-events: none;
+    transform: translateZ(1px);
   }
 
-  /* The one-time turn-over after a pick: the winner's face swings in from
-     edge-on. Played once, by the card that was just picked — never on page
-     load (see `goty-wall.tsx`). On the OUTER wrapper, because the rotator's
-     own `transform` belongs to the pointer tilt. */
-  .goty-reveal {
-    animation: goty-reveal 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+  .goty-plaque {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    z-index: 15;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 34px;
+    padding: 0 22px;
+    border-radius: 7px 7px 0 0;
+    background: linear-gradient(
+      180deg,
+      hsl(48 90% 86%) 0%,
+      hsl(44 74% 62%) 34%,
+      hsl(39 62% 46%) 64%,
+      hsl(43 70% 58%) 100%
+    );
+    box-shadow:
+      inset 0 1px 0 hsl(0 0% 100% / 0.6),
+      inset 1px 0 0 hsl(0 0% 100% / 0.25),
+      inset -1px 0 0 hsl(0 0% 0% / 0.2),
+      0 -1px 0 hsl(30 40% 8% / 0.55),
+      0 -4px 10px hsl(0 0% 0% / 0.35);
+    color: hsl(33 70% 13%);
+    font-family: var(--font-display);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    /* Engraved: a light edge under each stroke, as if cut into the metal. */
+    text-shadow: 0 1px 0 hsl(48 100% 90% / 0.7);
+    pointer-events: none;
+    transform: translateX(-50%) translateZ(1px);
   }
 
-  @keyframes goty-reveal {
-    from {
-      transform: perspective(900px) rotateY(-90deg);
+  /* Letter-spacing adds its gap AFTER the last letter too, which pushed the
+     text visibly off-centre on the plate — cancelled on the text itself. */
+  .goty-plaque > span {
+    margin-right: -0.18em;
+  }
+
+  /* A narrow card (a phone's two-column grid, ~170px) gets a lighter frame and
+     a smaller plate — at full size the plaque covered a tenth of the art.
+     Measured on the CARD (`.goty-sized` is a size container), not the
+     viewport, because the same card is narrow in a phone and in a crowded
+     library grid alike. */
+  .goty-sized {
+    container-type: inline-size;
+  }
+
+  @container (max-width: 260px) {
+    .goty-frame {
+      padding: 4px;
     }
-    to {
-      transform: perspective(900px) rotateY(0deg);
+
+    .goty-bevel {
+      border-width: 4px;
     }
+
+    .goty-plaque {
+      height: 24px;
+      padding: 0 12px;
+      border-radius: 5px 5px 0 0;
+      font-size: 10px;
+    }
+  }
+
+  /* The empty year's plaque: the same plate, unpolished — muted and outlined,
+     because nothing has been awarded yet. Themed, since it sits on the page
+     rather than on a card. */
+  .goty-plaque--empty {
+    /* Over the slot's 2px dashed border, not inside it. */
+    bottom: -2px;
+    background: var(--color-background);
+    box-shadow: inset 0 0 0 1px var(--color-border);
+    color: var(--color-muted-foreground);
+    text-shadow: none;
   }
 
   /**
@@ -631,10 +717,6 @@ button:not(:disabled) {
     .foil-card__shine {
       background-position: center center !important;
       transition: opacity 0.2s ease-out;
-    }
-
-    .goty-reveal {
-      animation: none;
     }
   }
 }

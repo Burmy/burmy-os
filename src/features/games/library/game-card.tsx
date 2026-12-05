@@ -8,6 +8,7 @@ import { FoilCard } from '@/components/games/foil-card';
 import { cn } from '@/lib/utils';
 import type { Game } from '@/server/db/games/games';
 import { formatReleaseCountdown } from '@/server/games/release-date';
+import { GotyFrame } from '../goty/goty-frame';
 
 /**
  * One game in the gallery — THE COVER, AND NOTHING ELSE.
@@ -89,10 +90,11 @@ export const GameCard = memo(function GameCard({
   readonly memberCount?: number;
   /**
    * The year this game is the owner's Game of the Year (2026-12-04). Marked
-   * by the thin gold edge its Game of the Year card wears (`.goty-frame`) —
-   * wordless, like the rest of the card, and a MATERIAL like platinum's foil
-   * rather than a sticker on the art. It combines with platinum's foil when a
-   * game is both. Not a trophy glyph: the trophy already means platinum.
+   * with the same bevelled gold frame and "GOTY 2025" plaque its Game of the
+   * Year card wears (`GotyFrame`), so the two read as the same object — the
+   * FOURTH text exception on this card, after the countdown and collection
+   * pills, and the owner's own choice. It combines with platinum's foil when
+   * a game is both. Not a trophy glyph: the trophy already means platinum.
    */
   readonly gotyYear?: number | null;
   /**
@@ -138,7 +140,7 @@ export const GameCard = memo(function GameCard({
       onClick={() => onOpen(game)}
       aria-pressed={selected}
       className={cn(
-        'group relative aspect-3/4 w-full rounded-md text-left focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none',
+        'goty-sized group relative aspect-3/4 w-full rounded-md text-left focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none',
         selected && 'ring-ring ring-2 ring-offset-2 ring-offset-background',
         // While draggable, a touch must be able to start a press-and-hold
         // without the browser claiming it for a scroll gesture first.
@@ -188,13 +190,13 @@ export const GameCard = memo(function GameCard({
         {collectionLabel === null ? null : (
           <span
             aria-hidden
-            className="absolute top-2 left-2 z-20 rounded-md bg-black/75 px-1.5 py-0.5 text-[0.6875rem] font-medium tracking-wide text-white uppercase"
+            className={cn('absolute z-20 rounded-md bg-black/75 px-1.5 py-0.5 text-[0.6875rem] font-medium tracking-wide text-white uppercase', gotyYear === null ? 'top-2 left-2' : 'top-4 left-4')}
           >
             {collectionLabel}
           </span>
         )}
 
-        {gotyYear === null ? null : <span aria-hidden className="goty-frame" />}
+        {gotyYear === null ? null : <GotyFrame year={gotyYear} />}
 
         {/* A SOLID mark, not an outline in a black puck. The puck was there to
             keep a thin 14px outline legible against arbitrary box art, but it
@@ -208,7 +210,7 @@ export const GameCard = memo(function GameCard({
         {game.platinum ? (
           <span
             aria-hidden
-            className="absolute right-2 bottom-2 z-20 text-slate-100 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]"
+            className={cn('absolute z-20 text-slate-100 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]', gotyYear === null ? 'right-2 bottom-2' : 'right-4 bottom-4')}
           >
             <Trophy className="size-5" fill="currentColor" strokeWidth={1.5} />
           </span>

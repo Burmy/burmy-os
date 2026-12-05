@@ -70,12 +70,12 @@ beforeEach(() => {
 });
 
 describe('GotyWall', () => {
-  it('shows a face-down card back for a year with no winner, stamped "so far" for this year', () => {
+  it('shows a dashed slot with its year plaque for a year with no winner', () => {
     render(<GotyWall years={years} />);
 
     const card = screen.getByRole('article', { name: '2026 (so far)' });
     expect(within(card).getByRole('button', { name: 'Pick your Game of the Year for 2026' })).toBeInTheDocument();
-    expect(within(card).getByText('GOTY 2026 · so far')).toBeInTheDocument();
+    expect(within(card).getByText('GOTY 2026')).toBeInTheDocument();
   });
 
   it('shows a winner as the card alone — the title only in its accessible name and tooltip', () => {

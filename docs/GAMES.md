@@ -670,26 +670,35 @@ The owner's pick of one game per year (2026-12-04), on its own tab: `/games/goty
   year, the pick stays. Nothing the owner chose disappears without them seeing it.
   - The card wears a small amber "!", and hovering it says "No longer played in {year}".
   - The game panel says the same, next to Change.
-- **The card is a trading card, and nothing else** (owner, 2026-12-04, revising the first version's
-  title-and-stats card).
-  - It is the cover art on the library's `FoilCard`, with the same tilt and glare. It has its own
-    GOLD foil tone (`data-foil='goty'`), distinct from platinum's prism and wishlist's frost.
-  - It has a thin gold edge (`.goty-frame`) and a gold stamp: "GOTY 2025", or "GOTY 2026 · so far"
-    for the year in progress.
-  - The stamp is the only text. The title lives in the accessible name and the `title` tooltip, as
-    on the library card.
-  - Cards are larger than library covers: a container-width grid, two columns on a phone.
-- **Card back.** A year with no winner is a face-down card back (`.goty-back`): a patterned dark
-  card with a gold "B". Clicking it opens the picker. The winner turns over once (`.goty-reveal`),
-  right after the pick and never on page load. Reduced motion skips the flip.
+- **The card is a trading card, and nothing else.** This is the third pass, after the owner rejected
+  a title-and-stats card and then a hairline-framed card with a floating stamp. The current version
+  (2026-12-04):
+  - It is the cover art on the library's `FoilCard` with the same tilt and glare. A GOLD foil tone
+    (`data-foil='goty'`) appears on hover only. At rest, its scanlines read as stripes over the art.
+  - It has a 7px bevelled gold frame: `.goty-frame` is a masked gradient ring, and `.goty-bevel`
+    adds the light/dark edges and the dark line where the frame meets the art.
+  - A gold "GOTY 2025" plaque is set into the frame's bottom edge (`.goty-plaque`), with engraved
+    dark text. The year in progress is not marked.
+  - All three are `GotyFrame`. The frame and plaque shrink on a card narrower than 260px, using a
+    container query on the card itself (`.goty-sized`).
+  - The plaque is the only text. The title lives in the accessible name and the `title` tooltip.
+- **Bigger than library covers.** The wall always has ONE COLUMN FEWER than the library at the same
+  container width, with a minimum of two.
+  - A fixed 400px minimum was tried and landed on the same count as the library at common widths.
+  - The breakpoints (1472 / 1846 / 2220px) are where the library's `minmax(350px,1fr)` grid with a
+    24px gap gains a column.
+- **Empty year.** A dashed slot the size of a card, with "+ Pick a game" and a muted plaque showing the
+  year. It opens the picker.
+  - A face-down card back and a flip-on-pick animation were tried and dropped.
 - **Changing a pick happens in the game panel.** The card carries no menu, and clicking it opens the
   panel. Its "Game of the Year {year} · Change · Remove" line is `goty-panel-line.tsx`.
   - Change fetches that year's candidates on demand (`getGotyYearAction`) and reuses the wall's
     picker.
   - The panel's own data only carries `{ year, stale }`. The stale check's three reads run only
     for a game that IS a winner.
-- **The library cover** wears the same thin gold edge, with no text. It is a material like platinum's
-  foil, not a sticker on the art, and the two combine when a game is both.
+- **The library cover** of a winner wears the same frame AND plaque (owner's choice). This is the
+  library card's fourth text exception. It combines with platinum's foil, and the corner marks step
+  inside the frame.
 - **Code.** The domain logic is in `src/server/games/goty.ts`, the DAL in
   `src/server/db/games/goty.ts` and the actions in `src/features/games/goty-actions.ts`.
 
