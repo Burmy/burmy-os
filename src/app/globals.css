@@ -612,7 +612,9 @@ button:not(:disabled) {
   .goty-sized.goty-slim {
     --goty-edge: 4px;
     --goty-band: 28px;
-    --goty-radius: 8px;
+    /* The library's own corner (`rounded-md`), so a winner's corners match
+       the covers beside it. */
+    --goty-radius: var(--radius-md);
   }
 
   .goty-face {

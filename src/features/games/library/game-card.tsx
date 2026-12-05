@@ -175,11 +175,9 @@ export const GameCard = memo(function GameCard({
         drag && 'touch-manipulation',
       )}
     >
-      <FoilCard
-        tone={game.platinum ? 'platinum' : wishlisted ? 'wishlist' : null}
-        // A winner's gold card takes a little more corner than its neighbours.
-        {...(gotyYear === null ? {} : { radiusClassName: 'rounded-lg' })}
-      >
+      {/* Same corners as every other cover — a winner's gold card included
+          (owner, 2026-12-04: "why do the corners not look the same?"). */}
+      <FoilCard tone={game.platinum ? 'platinum' : wishlisted ? 'wishlist' : null}>
         {gotyYear === null ? (
           art
         ) : (
