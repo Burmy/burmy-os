@@ -477,6 +477,12 @@ These are verified, not folklore. Do not "fix" them back.
   inline transforms directly, slot arithmetic on the uniform grid, transforms only on the cards that
   move. dnd-kit stays in the table, where nothing animates. If a sortable surface is big and
   uniform, do not reach for dnd-kit for it.
+- **An IDENTITY 3D transform is not "no transform": after one hover it left every foil card on its
+  own GPU layer, resampled at the grid's fractional pixel offset.** Every crisp edge on the card (the
+  Game of the Year art window most visibly) softened into a hairline that stayed until reload, and
+  only after the card had been hovered, which made it look random. `FoilCard` now sets `data-rest`
+  once the spring-back has finished, and `.foil-card__rotator[data-rest]` is `transform: none`.
+  Diagnosed by screenshotting the same card before and after a hover, not by reading the CSS.
 - **A cover `<img>` starts the BROWSER'S OWN drag after a few pixels and cancels the pointer events a
   custom drag runs on.** "It won't let me drag the tile if there is a thumbnail" — every card with
   art refused to lift while the one card without art dragged fine, which is also why the headless

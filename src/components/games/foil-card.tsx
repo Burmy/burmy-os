@@ -1,11 +1,14 @@
 'use client';
 
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { cn } from '@/lib/utils';
 
 /** How far the card tilts at the very edge of its own box. */
 const MAX_TILT_DEG = 9;
+
+/** The spring-back's length in `globals.css` (`.foil-card__rotator`), plus a margin. */
+const SETTLE_MS = 650;
 
 /** `goty` is the Game of the Year card's gold (2026-12-04) — its own page only, never the library. */
 export type FoilTone = 'platinum' | 'wishlist' | 'goty' | null;
@@ -62,6 +65,14 @@ export function FoilCard({
 }): React.ReactElement {
   const rootRef = useRef<HTMLSpanElement>(null);
   const rotatorRef = useRef<HTMLSpanElement>(null);
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (settleTimer.current !== null) clearTimeout(settleTimer.current);
+    },
+    [],
+  );
 
   function track(event: React.PointerEvent<HTMLSpanElement>): void {
     const root = rootRef.current;
@@ -94,6 +105,9 @@ export function FoilCard({
     const root = rootRef.current;
     const rotator = rotatorRef.current;
     if (root === null || rotator === null) return;
+    if (settleTimer.current !== null) clearTimeout(settleTimer.current);
+    settleTimer.current = null;
+    delete rotator.dataset.rest;
     rotator.style.willChange = 'transform';
     root.style.setProperty('--card-opacity', '1');
     track(event);
@@ -106,9 +120,21 @@ export function FoilCard({
     root.style.setProperty('--card-opacity', '0');
     root.style.setProperty('--rotate-x', '0deg');
     root.style.setProperty('--rotate-y', '0deg');
-    // Cleared only after the spring-back has finished — dropping the hint
-    // mid-transition de-promotes the layer and the return visibly stutters.
-    rotator.style.willChange = '';
+    // Once the spring-back has finished, the card goes back to NO transform
+    // at all (`data-rest`, see `.foil-card__rotator[data-rest]`) and the hint
+    // is dropped. Left as an identity 3D transform, Chrome kept the card on
+    // its own compositing layer after the first hover and resampled it at the
+    // grid's fractional pixel offset: every crisp edge on the card (the Game
+    // of the Year art window most visibly) turned into a soft hairline that
+    // stayed until reload (owner, 2026-12-04: "still there after a hover").
+    // Cleared only AFTER the spring-back: dropping the hint mid-transition
+    // de-promotes the layer and the return visibly stutters.
+    if (settleTimer.current !== null) clearTimeout(settleTimer.current);
+    settleTimer.current = setTimeout(() => {
+      settleTimer.current = null;
+      rotator.style.willChange = '';
+      rotator.dataset.rest = '';
+    }, SETTLE_MS);
   }
 
   return (
@@ -124,7 +150,11 @@ export function FoilCard({
       onPointerMove={track}
       onPointerLeave={release}
     >
-      <span ref={rotatorRef} className={cn('foil-card__rotator relative block overflow-hidden', radiusClassName)}>
+      <span
+        ref={rotatorRef}
+        // At rest from the first render: no transform until the pointer arrives.
+        data-rest=""
+        className={cn('foil-card__rotator relative block overflow-hidden', radiusClassName)}>
         {children}
         <span aria-hidden className="foil-card__glare" />
         {tone === null ? null : <span aria-hidden className="foil-card__shine" />}

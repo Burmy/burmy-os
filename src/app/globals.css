@@ -431,6 +431,14 @@ button:not(:disabled) {
     transition: transform 0.1s ease-out;
   }
 
+  /* A card nobody is touching has NO transform, not an identity one: see
+     `release()` in `foil-card.tsx`. An identity 3D transform kept a hovered
+     card on its own GPU layer, resampled at a fractional offset, which
+     softened every crisp edge on it into a hairline. */
+  .foil-card__rotator[data-rest] {
+    transform: none;
+  }
+
   .foil-card__glare,
   .foil-card__shine {
     position: absolute;
