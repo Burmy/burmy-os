@@ -685,8 +685,7 @@ The owner's pick of one game per year (2026-12-04), on its own tab: `/games/goty
   - **Art window.** The cover sits in a window cut into it (`.goty-window`). The window uses the SAME
     corner radius as the card (`--goty-radius`, the app's 6px `--radius-md`), at the owner's request.
     A larger card-relative radius (up to 12px) was tried: two equal large curves either side of
-    an 8px edge do not run parallel, so the gold pinched at the corners. A dark cut line and a faint light lip make the window read as
-    recessed.
+    an 8px edge do not run parallel, so the gold pinched at the corners. One fine dark line edges the window.
   - **Name band.** "GOTY 2025" is engraved in a band along the bottom (`.goty-band`), the way a
     trading card carries its name strip. The year in progress is not marked.
   - **What was dropped, and why:**

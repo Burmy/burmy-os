@@ -585,8 +585,7 @@ button:not(:disabled) {
      .goty-face    the card body: gold, a crisp highlight along the top edge
                    and a fine darker outline.
      .goty-window  the art, inset by the edge on three sides and by the band
-                   at the bottom; a dark cut line round it, and a faint light
-                   lip under its bottom edge, so it reads as recessed.
+                   at the bottom, with one fine dark line round it.
      .goty-band    the engraved year, centred in the band.
 
      Every size is in `cqi` of the card itself (`.goty-sized`), so one card
@@ -648,9 +647,10 @@ button:not(:disabled) {
     display: block;
     overflow: hidden;
     border-radius: var(--goty-radius);
-    box-shadow:
-      0 0 0 1px hsl(35 50% 22% / 0.8),
-      0 1px 0 1px hsl(52 100% 90% / 0.5);
+    /* One fine dark line where gold meets art. A light lip under the bottom
+       edge was tried for a recessed look; against the gold it read as a stray
+       pale line across the card (owner, 2026-12-04). */
+    box-shadow: 0 0 0 1px hsl(35 50% 22% / 0.6);
   }
 
   .goty-band {
