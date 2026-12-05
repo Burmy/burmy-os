@@ -81,14 +81,14 @@ export function GotyWall({ years }: { readonly years: readonly GotyYear[] }): Re
 }
 
 /**
- * Scales with the card (cqi against `.goty-sized`): ~18px on the wall's big
+ * Scales with the card (cqi against `.goty-sized`): ~12px on the wall's big
  * cards, ~8px on a phone. Larger than the library's `rounded-md` so the gold
  * frame's inner corners stay rounded — see `.goty-frame` in globals.css.
  */
-const CARD_RADIUS = 'rounded-[clamp(8px,3cqi,18px)]';
+const CARD_RADIUS = 'rounded-[clamp(8px,2.2cqi,12px)]';
 
 const CARD_BUTTON =
-  'goty-sized relative block aspect-3/4 w-full rounded-[clamp(8px,3cqi,18px)] text-left focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none';
+  'goty-sized relative block aspect-3/4 w-full rounded-[clamp(8px,2.2cqi,12px)] text-left focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none';
 
 function yearLabel(entry: GotyYear): string {
   return `${String(entry.year)}${entry.inProgress ? ' (so far)' : ''}`;

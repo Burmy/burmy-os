@@ -673,8 +673,14 @@ The owner's pick of one game per year (2026-12-04), on its own tab: `/games/goty
 - **The card is a trading card, and nothing else.** This is the fourth pass (2026-12-04). The owner
   rejected, in turn: a title-and-stats card; a hairline frame with a floating stamp; and a bevelled
   frame with a tab plaque that "kinda looks AI built".
-  - **Card face.** The card is a gold card face (`GotyFace`, `.goty-face`), lit from above only:
-    light at the top, slightly deeper at the bottom.
+  - **Card face.** The card is a gold card face (`GotyFace`, `.goty-face`) of polished warm gold.
+    It has a bright highlight at the top, a deeper middle, and a lift at the base that keeps the band's
+    lettering readable.
+  - **Wall sizes.** A 9px edge and a 40px band with 17px lettering at full size, easing down on a
+    phone. The owner tuned this between two misses: 12px/47px was too thick, and 6px/32px with
+    14px lettering was too thin and too small.
+  - **Library sizes** (`.goty-slim`). A fixed 4px edge and 28px band, with the year at 13px. At
+    9px it could not be read.
   - **Art window.** The cover sits in a window cut into it (`.goty-window`), which has its own radius,
     so all four inner corners round. A dark cut line and a faint light lip make the window read as
     recessed.
@@ -703,8 +709,8 @@ The owner's pick of one game per year (2026-12-04), on its own tab: `/games/goty
     picker.
   - The panel's own data only carries `{ year, stale }`. The stale check's three reads run only
     for a game that IS a winner.
-- **The library cover** of a winner is the same gold card, slim (`.goty-slim`): a 3–5px edge and a
-  smaller band, on the owner's request. This is the library card's fourth text exception. It combines with
+- **The library cover** of a winner is the same gold card, slim (`.goty-slim`, sizes above), on the
+  owner's request. This is the library card's fourth text exception. It combines with
   platinum's foil, and the corner marks step inside the frame.
 - **Code.** The domain logic is in `src/server/games/goty.ts`, the DAL in
   `src/server/db/games/goty.ts` and the actions in `src/features/games/goty-actions.ts`.
