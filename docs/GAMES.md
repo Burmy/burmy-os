@@ -680,12 +680,12 @@ The owner's pick of one game per year (2026-12-04), on its own tab: `/games/goty
     phone. The owner tuned this between two misses: 12px/47px was too thick, and 6px/32px with
     14px lettering was too thin and too small. 9px and 7px came next, and the owner settled on 8px.
   - **Library sizes** (`.goty-slim`). A fixed 4px edge and 28px band, with the year at 13px, and the
-    library's own 6px corner (`--radius-md`) on both the card and its window, so a winner's corners
-    match the covers beside it. At
+    same 6px corner as every other cover. At
     9px it could not be read.
   - **Art window.** The cover sits in a window cut into it (`.goty-window`). The window uses the SAME
-    corner radius as the card (`--goty-radius`, at the owner's request), so all four inner corners
-    match the outer ones. A dark cut line and a faint light lip make the window read as
+    corner radius as the card (`--goty-radius`, the app's 6px `--radius-md`), at the owner's request.
+    A larger card-relative radius (up to 12px) was tried: two equal large curves either side of
+    an 8px edge do not run parallel, so the gold pinched at the corners. A dark cut line and a faint light lip make the window read as
     recessed.
   - **Name band.** "GOTY 2025" is engraved in a band along the bottom (`.goty-band`), the way a
     trading card carries its name strip. The year in progress is not marked.

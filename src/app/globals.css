@@ -602,19 +602,19 @@ button:not(:disabled) {
   .goty-sized {
     container-type: inline-size;
     --goty-edge: clamp(4px, 1.65cqi, 8px);
-    /* One radius for the card AND its art window (owner, 2026-12-04: "the
-       radius should be the same"). The window's own smaller radius read as a
-       mismatch against the card's corners. */
-    --goty-radius: clamp(8px, 2.2cqi, 12px);
+    /* One radius for the card AND its art window, and it is the app's own
+       6px (`--radius-md`), the corner every other cover has (owner,
+       2026-12-04). A larger card-relative radius (up to 12px) was tried: two
+       equal LARGE curves with an 8px edge between them do not run parallel,
+       so the gold pinched at each corner and the window looked rounder than
+       the card. At 6px the edge stays even. */
+    --goty-radius: var(--radius-md);
     --goty-band: clamp(26px, 8.2cqi, 40px);
   }
 
   .goty-sized.goty-slim {
     --goty-edge: 4px;
     --goty-band: 28px;
-    /* The library's own corner (`rounded-md`), so a winner's corners match
-       the covers beside it. */
-    --goty-radius: var(--radius-md);
   }
 
   .goty-face {
